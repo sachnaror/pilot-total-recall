@@ -106,6 +106,32 @@ class PilotConfig(BaseModel):
     )
     fake_provider_options: dict[str, Any] = Field(default_factory=dict)
 
+    # Phase 2 intelligent memory controls
+    extraction_enabled: bool = Field(default=True)
+    extraction_max_output_tokens: int = Field(default=1024, ge=128)
+    extraction_max_recovery_attempts: int = Field(default=2, ge=0, le=5)
+    extraction_max_recovery_per_turn: int = Field(default=3, ge=0, le=20)
+    max_retrieved_memories: int = Field(default=20, ge=1, le=100)
+    max_fallback_excerpts: int = Field(default=5, ge=0, le=20)
+    max_session_history_messages: int = Field(default=12, ge=0, le=100)
+    capture_prompt_diagnostics: bool = Field(default=True)
+    retrieval_weights: dict[str, float] = Field(
+        default_factory=lambda: {
+            "account_match": 3.0,
+            "entity_match": 2.5,
+            "fts_relevance": 1.2,
+            "preference_bonus": 1.5,
+            "semantic_bonus": 1.2,
+            "entity_relation_bonus": 1.3,
+            "episodic_bonus": 0.9,
+            "episodic_query_boost": 1.4,
+            "active_status": 1.5,
+            "uncertain_status": 0.4,
+            "historical_query_boost": 1.8,
+            "recency_tiebreak": 0.35,
+        }
+    )
+
     @field_validator("model", "api_key_env", "provider", "db_filename")
     @classmethod
     def _must_be_non_empty(cls, value: str) -> str:

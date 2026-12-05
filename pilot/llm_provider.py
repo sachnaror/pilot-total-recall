@@ -111,6 +111,7 @@ class LLMProvider(Protocol):
         temperature: float = 0.2,
         max_output_tokens: int = 1024,
         timeout_seconds: float = 60.0,
+        response_mime_type: str | None = None,
     ) -> LLMResponse: ...
 
 
@@ -269,18 +270,22 @@ class GeminiProvider:
         temperature: float = 0.2,
         max_output_tokens: int = 1024,
         timeout_seconds: float = 60.0,
+        response_mime_type: str | None = None,
     ) -> LLMResponse:
         from google.genai import types
 
         client = self._get_client()
         contents = self._build_contents(messages)
         timeout_ms = max(1000, int(timeout_seconds * 1000))
-        gen_config = types.GenerateContentConfig(
-            system_instruction=system_prompt,
-            temperature=temperature,
-            max_output_tokens=max_output_tokens,
-            http_options=types.HttpOptions(timeout=timeout_ms),
-        )
+        config_kwargs: dict[str, Any] = {
+            "system_instruction": system_prompt,
+            "temperature": temperature,
+            "max_output_tokens": max_output_tokens,
+            "http_options": types.HttpOptions(timeout=timeout_ms),
+        }
+        if response_mime_type:
+            config_kwargs["response_mime_type"] = response_mime_type
+        gen_config = types.GenerateContentConfig(**config_kwargs)
 
         response, retries, latency_ms, request_id = self._run_with_retries(
             lambda: client.models.generate_content(
@@ -329,28 +334,35 @@ class FakeLLMProvider:
         self,
         *,
         response_fn: Callable[[str, Sequence[ChatMessage], str], str] | None = None,
+        extraction_fn: Callable[[str, Sequence[ChatMessage], str], str] | None = None,
         token_fn: Callable[[str], int] = deterministic_token_count,
         system_overhead_tokens: int = 4,
         message_overhead_tokens: int = 4,
         simulated_latency_ms: float = 1.0,
         fail_first_n_generates: int = 0,
         always_fail_generate: bool = False,
+        always_fail_extraction: bool = False,
+        fail_first_n_extractions: int = 0,
         always_fail_count_tokens: bool = False,
         max_retries: int = 3,
         reported_token_delta: int = 0,
     ) -> None:
         self._response_fn = response_fn
+        self._extraction_fn = extraction_fn
         self._token_fn = token_fn
         self._system_overhead = system_overhead_tokens
         self._message_overhead = message_overhead_tokens
         self._simulated_latency_ms = simulated_latency_ms
         self._remaining_transient_failures = fail_first_n_generates
         self._always_fail_generate = always_fail_generate
+        self._always_fail_extraction = always_fail_extraction
+        self._remaining_extraction_failures = fail_first_n_extractions
         self._always_fail_count_tokens = always_fail_count_tokens
         self._max_retries = max_retries
         self._reported_token_delta = reported_token_delta
 
         self.recorded_requests: list[dict[str, Any]] = []
+        self.recorded_helper_requests: list[dict[str, Any]] = []
         self.recorded_token_counts: list[dict[str, Any]] = []
 
     def _compute_tokens(self, system_prompt: str, messages: Sequence[ChatMessage]) -> int:
@@ -401,37 +413,70 @@ class FakeLLMProvider:
         temperature: float = 0.2,
         max_output_tokens: int = 1024,
         timeout_seconds: float = 60.0,
+        response_mime_type: str | None = None,
     ) -> LLMResponse:
         request_id = uuid.uuid4().hex
         retries = 0
+        is_json_helper = response_mime_type == "application/json"
 
-        if self._always_fail_generate:
-            raise LLMProviderError(
-                "Simulated permanent provider failure.",
-                request_id=request_id,
-                retry_attempts=0,
-                api_latency_ms=self._simulated_latency_ms,
-                status_code=400,
-                transient=False,
-            )
+        if is_json_helper:
+            if self._always_fail_extraction:
+                raise LLMProviderError(
+                    "Simulated permanent extraction failure.",
+                    request_id=request_id,
+                    retry_attempts=0,
+                    api_latency_ms=self._simulated_latency_ms,
+                    status_code=500,
+                    transient=False,
+                )
+            if self._remaining_extraction_failures > 0:
+                self._remaining_extraction_failures -= 1
+                raise TransientLLMProviderError(
+                    "Simulated transient extraction failure.",
+                    request_id=request_id,
+                    retry_attempts=0,
+                    api_latency_ms=self._simulated_latency_ms,
+                    status_code=503,
+                )
+        else:
+            if self._always_fail_generate:
+                raise LLMProviderError(
+                    "Simulated permanent provider failure.",
+                    request_id=request_id,
+                    retry_attempts=0,
+                    api_latency_ms=self._simulated_latency_ms,
+                    status_code=400,
+                    transient=False,
+                )
 
-        while self._remaining_transient_failures > 0:
-            self._remaining_transient_failures -= 1
-            if retries < self._max_retries:
-                retries += 1
-                continue
-            raise TransientLLMProviderError(
-                "Simulated transient provider failure after exhausting retries.",
-                request_id=request_id,
-                retry_attempts=retries,
-                api_latency_ms=self._simulated_latency_ms * (retries + 1),
-                status_code=503,
-            )
+            while self._remaining_transient_failures > 0:
+                self._remaining_transient_failures -= 1
+                if retries < self._max_retries:
+                    retries += 1
+                    continue
+                raise TransientLLMProviderError(
+                    "Simulated transient provider failure after exhausting retries.",
+                    request_id=request_id,
+                    retry_attempts=retries,
+                    api_latency_ms=self._simulated_latency_ms * (retries + 1),
+                    status_code=503,
+                )
 
         base_input_tokens = self._compute_tokens(system_prompt, messages)
         reported_input_tokens = max(0, base_input_tokens + self._reported_token_delta)
 
-        if self._response_fn is not None:
+        if is_json_helper:
+            if self._extraction_fn is not None:
+                reply_text = self._extraction_fn(system_prompt, messages, model)
+            else:
+                from pilot.memory_extractor import heuristic_extract_json
+
+                last_user = next(
+                    (m.content for m in reversed(messages) if m.role == "user"),
+                    "",
+                )
+                reply_text = heuristic_extract_json(last_user)
+        elif self._response_fn is not None:
             reply_text = self._response_fn(system_prompt, messages, model)
         else:
             last_user = next(
@@ -445,18 +490,21 @@ class FakeLLMProvider:
             )
 
         output_tokens = self._token_fn(reply_text)
-        self.recorded_requests.append(
-            {
-                "request_id": request_id,
-                "model": model,
-                "system_prompt": system_prompt,
-                "messages": list(messages),
-                "input_tokens": reported_input_tokens,
-                "output_tokens": output_tokens,
-                "temperature": temperature,
-                "max_output_tokens": max_output_tokens,
-            }
-        )
+        req_entry = {
+            "request_id": request_id,
+            "model": model,
+            "system_prompt": system_prompt,
+            "messages": list(messages),
+            "input_tokens": reported_input_tokens,
+            "output_tokens": output_tokens,
+            "temperature": temperature,
+            "max_output_tokens": max_output_tokens,
+            "response_mime_type": response_mime_type,
+        }
+        if is_json_helper:
+            self.recorded_helper_requests.append(req_entry)
+        else:
+            self.recorded_requests.append(req_entry)
 
         return LLMResponse(
             text=reply_text,
