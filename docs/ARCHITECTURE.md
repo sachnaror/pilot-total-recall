@@ -1,68 +1,84 @@
-# Pilot AI Assistant — Architecture (Phase 1)
+# Pilot AI Assistant — Architecture (Phase 2)
 
 ## 1. Overview
 
-Pilot is a persistent AI assistant for B2B account managers. Phase 1 establishes the production-grade foundation and a frozen **cross-session conversation-history baseline** (`BaselineAssistant`) behind the mandatory external `Assistant` contract.
+Pilot is a persistent, memory-augmented AI assistant for B2B account managers.
 
-Phase 1 intentionally excludes structured memory extraction, embeddings, entity resolution, semantic search, and LLM-as-a-Judge scoring (reserved for Phases 2 and 3) so the baseline serves as an unbiased benchmark.
+- **Phase 1 (Frozen Baseline)**: `BaselineAssistant` (`pilot/baseline.py`) implements a cross-session recency-window chatbot under an 8,000-token guard. It remains unchanged for fair Phase 3 benchmarking.
+- **Phase 2 (Implemented)**: `Assistant` (`pilot/assistant.py`) delegates via composition to `IntelligentAssistant` (`pilot/intelligent.py`), adding structured memory extraction, user-scoped account/entity resolution, temporal conflict resolution, account-aware SQLite FTS5 retrieval, dynamic priority-based context assembly, local turn diagnostics, and an optional Streamlit demonstration UI (`app.py`, `ui/`).
 
 ## 2. Component Architecture
 
 ```mermaid
 flowchart TD
-    Harness["External Harness / evaluation.runner"] --> Assistant["pilot.assistant.Assistant (Public Contract)"]
-    Assistant --> Baseline["pilot.baseline.BaselineAssistant (Phase 1 Impl)"]
-    Baseline --> Storage["pilot.storage.SQLiteStorage (StorageRepository)"]
-    Baseline --> Context["pilot.context_builder.ContextBuilder"]
-    Context --> TokenMgr["pilot.token_manager.TokenManager (8,000-Token Guard)"]
-    TokenMgr --> Provider["pilot.llm_provider.LLMProvider"]
-    Baseline --> Provider
-    Provider --> Gemini["GeminiProvider (google-genai SDK)"]
-    Provider --> Fake["FakeLLMProvider (Offline Deterministic)"]
-    Baseline --> Metrics["pilot.metrics.MetricsRecorder"]
-    TokenMgr --> Metrics
+    Harness["External Harness / evaluation.runner / Streamlit UI"] --> Assistant["pilot.assistant.Assistant (Public Contract)"]
+    Assistant --> Intel["pilot.intelligent.IntelligentAssistant (Phase 2)"]
+    Intel --> Storage["pilot.storage.SQLiteStorage + pilot.memory_store.MemoryStore (SQLite + FTS5)"]
+    Intel --> Extractor["pilot.memory_extractor.MemoryExtractor (memory_helper calls)"]
+    Extractor --> Conflicts["pilot.conflict_resolver.ConflictResolver"]
+    Conflicts --> Storage
+    Intel --> Resolver["pilot.entity_resolver.EntityResolver (Account/Entity/Ambiguity)"]
+    Resolver --> Storage
+    Intel --> Retriever["pilot.retriever.MemoryRetriever (FTS5 + Multi-Signal Ranking)"]
+    Retriever --> Storage
+    Intel --> Context["pilot.context_builder.ContextBuilder (Dynamic Priority Allocation)"]
+    Context --> TokenMgr["pilot.token_manager.TokenManager (Hard 8,000-Token Guard)"]
+    Intel --> Provider["pilot.llm_provider.LLMProvider (GeminiProvider / FakeLLMProvider)"]
+    Extractor --> Provider
+    TokenMgr --> Provider
+    Intel --> Metrics["pilot.metrics.MetricsRecorder (Separate reply/helper/token_count)"]
     Metrics --> Storage
-    Metrics --> Ledger["Optional Persistent Usage Ledger (JSONL)"]
+    UI["Streamlit UI (app.py, ui/)"] --> Diagnostics["pilot.diagnostics.DiagnosticsService (Read-Only)"]
+    Diagnostics --> Storage
 ```
 
-## 3. Module Breakdown
+## 3. Logical Memory Categories (Single SQLite DB under `<data_dir>/pilot.db`)
 
-| Module | Responsibility |
-| --- | --- |
-| `pilot/assistant.py` | Mandatory external contract (`Reply`, `Assistant`) delegating via composition to `BaselineAssistant` in Phase 1. |
-| `pilot/baseline.py` | Cross-session recency-window baseline orchestration, lifecycle validation, commit-before-LLM durability, and error/usage recording. |
-| `pilot/config.py` | Pydantic-validated configuration (`PilotConfig`), `gemini-3.8-flash` default model, 8,000-token hard cap validation, and dated model pricing table. |
-| `pilot/prompts.py` | Shared B2B account-manager system instructions (`DEFAULT_SYSTEM_PROMPT`) and deterministic oversized-input refusal (`OVERSIZED_MESSAGE_ERROR`). |
-| `pilot/storage.py` | Replaceable `StorageRepository` protocol and `SQLiteStorage` (WAL mode, foreign keys, composite session keys, user-isolated parameterized queries). |
-| `pilot/llm_provider.py` | Provider-neutral `LLMProvider` protocol, `GeminiProvider` (official `google-genai` SDK with timeouts and bounded transient retries), and `FakeLLMProvider`. |
-| `pilot/token_manager.py` | Exact preflight token counting, newest-first binary-search history trimming, safety-margin guard, zero-token refusal for oversized messages, and post-call discrepancy verification. |
-| `pilot/context_builder.py` | User-scoped filtering, current-message deduplication, chronological sorting, and context assembly. |
-| `pilot/metrics.py` | Structured JSON logging (with credential redaction), local USD cost estimation separated from actual token usage, usage aggregation, and optional persistent JSONL ledger. |
-| `evaluation/runner.py` | Event-based JSONL scenario replay engine (`start`, `msg`, `probe`, `end`, `restart`), isolated state directories, trace output, and CLI. |
+1. **Short-term memory**: Active-session messages (`messages` filtered by `user_id` + current `session_id`).
+2. **Semantic memory**: Client facts, contract terms, preferences (`memories` with `memory_type IN ('semantic', 'preference')`).
+3. **Episodic memory**: Historical meetings, calls, decisions, deadlines (`memories` with `memory_type = 'episodic'`).
+4. **Entity & relationship memory**: Accounts, aliases, contacts, roles, and explicit links (`accounts`, `account_aliases`, `entities`, `memory_relationships`, `memory_type = 'entity_relation'`).
 
-## 4. SQLite Schema (`<data_dir>/pilot.db`)
+## 4. Database Schema (Phase 1 + Idempotent Phase 2 Migrations)
 
 SQLite runs with `PRAGMA foreign_keys = ON`, `PRAGMA journal_mode = WAL`, `PRAGMA synchronous = NORMAL`, and `PRAGMA busy_timeout = 5000`.
 
-- **`users`**: `(user_id PK, created_at)`
-- **`sessions`**: `(user_id, session_id, started_at, ended_at, status)` with composite `PRIMARY KEY (user_id, session_id)` and `FOREIGN KEY (user_id) REFERENCES users(user_id)`.
-- **`messages`**: `(message_id PK, user_id, session_id, role, content, timestamp, timestamp_epoch, seq, input_tokens, output_tokens)` with `UNIQUE (user_id, seq)` and `FOREIGN KEY (user_id, session_id) REFERENCES sessions(user_id, session_id)`.
-  - `timestamp` preserves the caller-supplied ISO-8601 string verbatim.
-  - `(timestamp_epoch, seq)` guarantees deterministic business-time ordering across sessions and tie-breaking for identical timestamps without ever reading the system wall clock.
-- **`llm_usage`**: `(request_id PK, user_id, session_id, model, call_type, preflight_tokens, input_tokens, output_tokens, cached_tokens, thoughts_tokens, token_discrepancy, estimated_cost, api_latency_ms, end_to_end_latency_ms, retry_attempts, budget_violation, status, error_message, timestamp)`.
-  - Separates `reply`, `token_count`, `memory_helper`, and `judge` call categories.
+### Phase 1 Tables (Preserved Unchanged)
+- `users(user_id PK, created_at)`
+- `sessions(user_id, session_id, started_at, ended_at, status, PK(user_id, session_id))`
+- `messages(message_id PK, user_id, session_id, role, content, timestamp, timestamp_epoch, seq, input_tokens, output_tokens)`
+- `llm_usage(request_id PK, user_id, session_id, model, call_type, preflight_tokens, input_tokens, output_tokens, cached_tokens, thoughts_tokens, token_discrepancy, estimated_cost, api_latency_ms, end_to_end_latency_ms, retry_attempts, budget_violation, status, error_message, timestamp)`
 
-## 5. Turn Lifecycle & 8,000-Token Enforcement
+### Phase 2 Tables (`pilot/memory_store.py`)
+- `schema_migrations(version PK, name)` — Idempotent migration tracking.
+- `accounts(user_id, account_id, canonical_name, normalized_name, created_at, updated_at, PK(user_id, account_id))` — Composite PK prevents cross-user references at the database layer.
+- `account_aliases(user_id, account_id, alias, normalized_alias, created_at, PK(user_id, account_id, normalized_alias))`.
+- `entities(user_id, entity_id, account_id, entity_type, name, normalized_name, role, normalized_role, attributes_json, status, source_message_id, observed_at, updated_at, PK(user_id, entity_id))` — Allows identical contact names across different accounts under the same user.
+- `memories(user_id, memory_id, account_id, entity_id, memory_type, subject, predicate, value_text, value_json, is_temporary, confidence, original_source_text, source_message_id, source_session_id, observed_at, observed_at_epoch, effective_at, status, supersedes_memory_id, fingerprint, PK(user_id, memory_id))`.
+- `memory_sources(user_id, memory_id, message_id, session_id, observed_at, excerpt, PK(user_id, memory_id, message_id))` — Multi-source corroboration without duplicate memory rows.
+- `memory_relationships(user_id, relationship_id, account_id, from_entity_id, relation_type, to_entity_id, target_name, status, source_message_id, observed_at, supersedes_relationship_id, PK(user_id, relationship_id))`.
+- `extraction_status(message_id PK, user_id, session_id, status, attempts, extracted_count, error_message, last_attempt_ts)` — Enables bounded, idempotent extraction recovery across restarts.
+- `turn_diagnostics(diagnostic_id PK, user_id, session_id, user_message_id, assistant_message_id, mode, timestamp, resolved_accounts_json, resolved_entities_json, ambiguities_json, retrieved_memories_json, fallback_excerpts_json, context_allocation_json, assembled_request_json, preflight_tokens, actual_input_tokens, output_tokens, helper_calls, helper_cost_usd, reply_cost_usd, end_to_end_latency_ms, degraded_mode, error_message)`.
+- **FTS5 Virtual Tables**:
+  - `memories_fts(memory_id UNINDEXED, user_id UNINDEXED, account_id UNINDEXED, subject, predicate, value_text, original_source_text)`
+  - `messages_fts(message_id UNINDEXED, user_id UNINDEXED, session_id UNINDEXED, content)` — Indexes **only** `role = 'user'` messages (backfilled safely on Phase 1 migration; never indexes assistant replies).
 
-1. **Validate inputs** (`user_id`, `session_id`, `message`, `ts: datetime`).
-2. **Persist incoming user message first** in a committed SQLite transaction so messages survive crashes, provider errors, or omitted `end_session()` calls.
-3. **Load user history** strictly filtered by `WHERE user_id = ? AND message_id != ?` across all sessions (newest `history_lookback_limit` records returned in ascending chronological order).
-4. **Mandatory preflight count**: Count `system_prompt + [current_message]` via `provider.count_tokens()`.
-   - If `mandatory_tokens > effective_budget` (`max_input_tokens - token_safety_margin`), refuse generation, persist `OVERSIZED_MESSAGE_ERROR`, log `status="budget_exceeded"`, and return `Reply(text=OVERSIZED_MESSAGE_ERROR, input_tokens=0)`. Never truncate the user message.
-5. **History selection**: Cap local candidate suffix conservatively, then use exact `provider.count_tokens()` (with binary search if needed) to find the largest contiguous suffix of newest history fitting inside `effective_budget`.
-6. **Hard assertion & generation**: Assert `preflight_tokens <= 8000` before calling `provider.generate()`.
-7. **Post-call verification & persistence**: Compare provider-reported `prompt_token_count` against `preflight_tokens`, record discrepancy and any `budget_violation`, persist the assistant reply immediately, and record usage/cost/latency in `llm_usage` (and optional dev ledger).
+## 5. End-to-End Turn Pipeline (`IntelligentAssistant.chat`)
 
-## 6. Readiness for Phase 2
+1. **Commit-before-LLM durability**: Persist incoming user message to `messages`, index into `messages_fts`, and create `extraction_status='pending'`.
+2. **Bounded idempotent recovery**: Re-attempt up to `extraction_max_recovery_per_turn` prior `pending`/`failed` messages for `user_id` (`attempts < extraction_max_recovery_attempts`).
+3. **Structured memory extraction**: Skip pure questions, imperative commands, and hypotheticals. Otherwise call `provider.generate(..., response_mime_type="application/json")`, log usage as `CallType.MEMORY_HELPER`, validate strictly with Pydantic, and commit via `ConflictResolver` (deduplication, supersession, temporary vs permanent, uncertain vs confirmed, `observed_at` vs explicit `effective_at`). Helper failures degrade gracefully without losing the user message or blocking the reply.
+4. **User-scoped account & entity resolution**: Resolve explicit accounts, aliases, contacts, roles, and single-account session anaphora. Flag explicit `AmbiguousReference` items on identical contact names across accounts or multi-account anaphora instead of guessing.
+5. **Account-aware retrieval & ranking**: Filter strictly by `user_id` and resolved `account_id`s; rank via configurable weights combining account/entity match, FTS5 BM25 (with stopword filtering), memory type, active/superseded status (boosting superseded/historical on historical queries), and mild recency tie-break. Run safe account-aware `messages_fts` fallback rejecting other-account messages.
+6. **Dynamic priority-based context construction (`<= 8,000` tokens)**:
+   - Priority 1 (Mandatory): `INTELLIGENT_SYSTEM_PROMPT` + simulated `ts` + current user message (never truncated; zero-token refusal if alone over budget).
+   - Priority 2: Resolved accounts/entities, ambiguity warnings, durable facts & preferences inside `<RETRIEVED_MEMORY_DATA>` (treated strictly as untrusted data).
+   - Priority 3: Relevant episodic events & historical records.
+   - Priority 4: Recent active-session messages (`session_id` only).
+   - Priority 5: Account-scoped original user message fallback excerpts.
+   - Progressively trims P5 -> P4 -> P3 -> P2 using exact `TokenManager.count_exact()` until strictly `<= effective_budget` (`max_input_tokens - token_safety_margin`), then verifies provider-reported usage.
+7. **Persistence & diagnostics**: Save assistant reply (never extracted as fact, never indexed in `messages_fts`), record `CallType.REPLY` usage, and save user-scoped `turn_diagnostics` for read-only inspection via `DiagnosticsService` and Streamlit.
 
-In Phase 2, `Assistant` will swap its internal delegate to the new intelligent memory engine while `BaselineAssistant` remains frozen and importable directly (`evaluation.runner --mode baseline` vs `--mode assistant`). SQLite already ships with FTS5 compiled in (verified SQLite 3.53.3) and uses `StorageRepository` so Phase 2 memory tables and hybrid retrieval can extend storage cleanly without altering the public `Assistant` contract.
+## 6. Optional Local Web Interface (`app.py`, `ui/`)
+
+Installed separately via `requirements-ui.txt` so `requirements.txt` stays minimal for the external harness. Consumes `Assistant`, `BaselineAssistant`, and `DiagnosticsService` directly with separate `/intelligent` and `/baseline` state directories across 5 pages: Chat Playground, Read-Only Memory Explorer, Context Inspector, Usage & Costs (separating live vs fake runs), and Evaluation Lab.

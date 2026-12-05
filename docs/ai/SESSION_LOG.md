@@ -30,3 +30,30 @@ Chronological, evidence-based record of significant development sessions.
   - Official assessment sample JSONL files and midday product update pending external supply.
 - **Next-Session Handoff**:
   - Start from `docs/ai/PROJECT_STATE.md` and `DECISIONS.md`. Keep `pilot/baseline.py` frozen and preserve the exact `pilot/assistant.py` interface while building Phase 2.
+
+---
+
+## Session 2 — 2026-12-05 (Gemini / Antigravity)
+
+- **Objective**: Implement Phase 2 (Intelligent Memory Engine and Local Streamlit Web Interface) while keeping `BaselineAssistant` frozen and preserving the exact `pilot/assistant.py` external contract.
+- **Work Completed (Verified)**:
+  - Extended SQLite with idempotent Phase 2 migrations and FTS5 (`pilot/memory_store.py`).
+  - Implemented structured memory extraction (`pilot/memory_extractor.py`), user-scoped account/entity/ambiguity resolution (`pilot/entity_resolver.py`), temporal conflict resolution (`pilot/conflict_resolver.py`), account-aware FTS5 retrieval & ranking (`pilot/retriever.py`), dynamic priority-based context construction (`pilot/context_builder.py`), read-only diagnostics (`pilot/diagnostics.py`), and `IntelligentAssistant` (`pilot/intelligent.py`) wired behind `Assistant` (`pilot/assistant.py`).
+  - Built optional 5-page **Pilot Total Recall** Streamlit UI (`requirements-ui.txt`, `app.py`, `ui/state.py`, `ui/chat_page.py`, `ui/memory_page.py`, `ui/inspector_page.py`, `ui/usage_page.py`, `ui/eval_page.py`) with separate `/intelligent` and `/baseline` state directories.
+  - Added 2 Phase 2 synthetic weakness scenarios (`scenarios/synthetic/phase2_01_ambiguous_entities.jsonl`, `phase2_02_preference_changes_and_temp.jsonl`) and 6 new Phase 2 test modules (`test_memory_migrations.py`, `test_memory_extraction.py`, `test_entity_resolution.py`, `test_memory_conflicts.py`, `test_intelligent_retrieval_and_budget.py`, `test_streamlit_ui.py`).
+- **Problems Encountered & Resolved**:
+  - Added English stopword filtering to `build_safe_fts_query` so unknown-account queries never match generic filler words.
+  - Fixed case-sensitive preposition regex (`"At "`/`"For "`) in the offline heuristic extractor.
+  - Caught and fixed a cross-account fallback bug where identical contact names (`Alex Chen` at Acme and Globex) allowed Globex's raw message into Acme's fallback excerpts; separated `resolved_account_terms` from `resolved_entity_terms` in `MemoryRetriever._retrieve_safe_fallback_excerpts`.
+  - Fixed Streamlit 1.68.0 widget-key cleanup on page switch (`chat_mode_widget` vs `active_mode`) and replaced deprecated `use_container_width=True` with `width="stretch"`.
+- **Tests Performed & Results**:
+  - `.venv/bin/pytest`: **`49 passed, 1 skipped in 2.22s`** (0 failures, 0 warnings).
+  - `.venv/bin/python -m evaluation.runner --scenario-dir scenarios/synthetic --mode assistant --provider fake --model fake-model`: all 9 scenarios passed with `0` errors and `0` token violations (`synthetic_06` reply input tokens cut from `90,207` to `52,654`).
+  - Live Streamlit server booted cleanly on `http://localhost:8502`; browser screenshot capture blocked by macOS Chrome `DevToolsActivePort` `EPERM` restriction (UI verified via `AppTest`).
+  - Live Gemini API usage: `0` calls, `$0.00` spent (`GEMINI_API_KEY` not set).
+- **Unresolved / Pending Tasks**:
+  - Phase 3 (LLM-as-a-Judge, official samples, midday update, comparative benchmark report).
+  - Optional live `gemini-3.8-flash` smoke test once `GEMINI_API_KEY` is exported.
+- **Next-Session Handoff**:
+  - Proceed into Phase 3 from `docs/ai/PROJECT_STATE.md`. Preserve both `BaselineAssistant` and `IntelligentAssistant` for side-by-side judged benchmarking.
+
