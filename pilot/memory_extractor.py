@@ -349,10 +349,10 @@ def _extract_account_from_sentence(
         if cand and cand not in person_names:
             return cand, aliases
 
-    # 3. Prepositional patterns: "for Acme", "at Globex", "with Northstar Logistics", "Note for Helios Bio:".
+    # 3. Prepositional patterns: "For Acme", "At Globex", "with Northstar Logistics", "Note for Helios Bio:".
     prep = re.search(
-        r"\b(?:note for|update for|meeting with|call with|sync with|spoke with|"
-        r"working with|for account|for|at|with)\s+"
+        r"\b(?:[Nn]ote for|[Uu]pdate for|[Mm]eeting with|[Cc]all with|[Ss]ync with|[Ss]poke with|"
+        r"[Ww]orking with|[Ff]or account|[Ff]or|[Aa]t|[Ww]ith)\s+"
         r"([A-Z][A-Za-z0-9&\-]+(?:\s+[A-Z][A-Za-z0-9&\-]+){0,3})\b",
         sentence,
     )

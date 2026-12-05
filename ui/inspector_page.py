@@ -112,7 +112,7 @@ def render_context_inspector() -> None:
                     for m in rec.retrieved_memories
                 ]
             )
-            st.dataframe(df, use_container_width=True, hide_index=True)
+            st.dataframe(df, width="stretch", hide_index=True)
         else:
             st.info("No structured memories retrieved for this turn.")
 

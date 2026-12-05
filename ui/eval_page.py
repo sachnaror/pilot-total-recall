@@ -94,4 +94,4 @@ def render_evaluation_lab() -> None:
             st.json(probe["expect"])
 
     with st.expander("Full Execution Trace Events"):
-        st.dataframe(pd.DataFrame(res["events"]), use_container_width=True, hide_index=True)
+        st.dataframe(pd.DataFrame(res["events"]), width="stretch", hide_index=True)

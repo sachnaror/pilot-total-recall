@@ -99,7 +99,7 @@ def render_memory_explorer() -> None:
                 for m in memories
             ]
         )
-        st.dataframe(df, use_container_width=True, hide_index=True)
+        st.dataframe(df, width="stretch", hide_index=True)
 
         st.subheader("Provenance & Supersession Details")
         mem_by_id = {m["memory_id"]: m for m in memories}

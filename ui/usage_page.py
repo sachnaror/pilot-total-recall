@@ -42,7 +42,7 @@ def _render_usage_section(title: str, summary: dict, is_simulated: bool) -> None
 
     if by_cat:
         rows = [{"call_type": cat, **stats} for cat, stats in by_cat.items()]
-        st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+        st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
 
 
 def render_usage_and_costs() -> None:
@@ -85,6 +85,6 @@ def render_usage_and_costs() -> None:
             )
 
         with st.expander(f"Raw Usage Ledger ({len(report['records'])} records)"):
-            st.dataframe(pd.DataFrame(report["records"]), use_container_width=True, hide_index=True)
+            st.dataframe(pd.DataFrame(report["records"]), width="stretch", hide_index=True)
     finally:
         diag.close()

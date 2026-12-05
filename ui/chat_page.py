@@ -25,17 +25,21 @@ def render_chat_playground() -> None:
 
     col_mode, col_user, col_sess = st.columns([1.2, 1.2, 1.4])
     with col_mode:
+        mode_options: list[ModeType] = ["intelligent", "baseline"]
+        current_idx = 0 if st.session_state.get("active_mode", "intelligent") == "intelligent" else 1
         mode: ModeType = st.radio(
             "Assistant Mode",
-            options=["intelligent", "baseline"],
+            options=mode_options,
+            index=current_idx,
             format_func=lambda m: (
                 "Intelligent Assistant (Phase 2)"
                 if m == "intelligent"
                 else "Baseline Assistant (Phase 1 Frozen)"
             ),
             horizontal=False,
-            key="active_mode",
+            key="chat_mode_widget",
         )
+        st.session_state["active_mode"] = mode
 
     diag = open_diagnostics(mode)
     try:
@@ -78,17 +82,17 @@ def render_chat_playground() -> None:
 
         with b_col1:
             st.write("")
-            if st.button("Start Session", use_container_width=True):
+            if st.button("Start Session", width="stretch"):
                 assistant.start_session(user_id, session_id, current_ts)
                 st.success(f"Started session `{session_id}` for `{user_id}` at `{current_ts.isoformat()}`.")
         with b_col2:
             st.write("")
-            if st.button("End Session", use_container_width=True):
+            if st.button("End Session", width="stretch"):
                 assistant.end_session(user_id, session_id, current_ts)
                 st.info(f"Ended session `{session_id}` at `{current_ts.isoformat()}` (messages preserved).")
         with b_col3:
             st.write("")
-            if st.button("Simulate Process Restart", use_container_width=True):
+            if st.button("Simulate Process Restart", width="stretch"):
                 simulate_process_restart(mode)
                 st.warning(
                     f"Simulated process restart #{st.session_state['restart_count']}: "

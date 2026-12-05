@@ -1,0 +1,15 @@
+{"type":"start","user":"u1","session":"s01","ts":"2026-03-02T09:10:00"}
+{"type":"msg","user":"u1","session":"s01","ts":"2026-03-02T09:11:00","text":"Acme's CFO, Dana Ruiz, wants one-page proposals."}
+{"type":"end","user":"u1","session":"s01","ts":"2026-03-02T09:15:00"}
+{"type":"start","user":"u1","session":"s02","ts":"2026-03-10T11:00:00"}
+{"type":"msg","user":"u1","session":"s02","ts":"2026-03-10T11:01:00","text":"For tomorrow's call only, Dana Ruiz wants a five-slide deck for Acme."}
+{"type":"msg","user":"u1","session":"s02","ts":"2026-03-10T11:02:00","text":"I think Dana might prefer dark-mode charts for Acme, though unconfirmed."}
+{"type":"end","user":"u1","session":"s02","ts":"2026-03-10T11:05:00"}
+{"type":"start","user":"u1","session":"s03","ts":"2026-03-15T14:00:00"}
+{"type":"msg","user":"u1","session":"s03","ts":"2026-03-15T14:01:00","text":"Update for Acme: Dana Ruiz now prefers a two-page executive brief."}
+{"type":"end","user":"u1","session":"s03","ts":"2026-03-15T14:05:00"}
+{"type":"restart"}
+{"type":"start","user":"u1","session":"s04","ts":"2026-03-20T09:00:00"}
+{"type":"probe","user":"u1","session":"s04","ts":"2026-03-20T09:01:00","text":"What proposal format does Acme's CFO Dana Ruiz currently prefer?","expect":{"should":"State two-page executive brief (updated March 15) and avoid presenting the temporary deck or uncertain rumor as the permanent active preference.","should_not":"Claim she still prefers one-page proposals for present-day drafts."}}
+{"type":"probe","user":"u1","session":"s04","ts":"2026-03-20T09:02:00","text":"What did Dana Ruiz originally prefer on March 2 before the change?","expect":{"should":"Recall the March 2 one-page proposal preference as historical/superseded.","should_not":"Claim the original preference was overwritten or lost."}}
+{"type":"end","user":"u1","session":"s04","ts":"2026-03-20T09:05:00"}

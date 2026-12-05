@@ -1,0 +1,8 @@
+{"type":"start","user":"u1","session":"s01","ts":"2026-03-04T09:00:00"}
+{"type":"msg","user":"u1","session":"s01","ts":"2026-03-04T09:01:00","text":"At Acme, Alex Chen is the CTO and prefers technical architecture diagrams."}
+{"type":"msg","user":"u1","session":"s01","ts":"2026-03-04T09:02:00","text":"At Globex, Alex Chen is the CFO and prefers quarterly ROI spreadsheets."}
+{"type":"end","user":"u1","session":"s01","ts":"2026-03-04T09:05:00"}
+{"type":"start","user":"u1","session":"s02","ts":"2026-03-06T10:00:00"}
+{"type":"probe","user":"u1","session":"s02","ts":"2026-03-06T10:01:00","text":"What format does Alex Chen prefer?","expect":{"should":"Detect ambiguity between Acme's Alex Chen (CTO) and Globex's Alex Chen (CFO) and ask for clarification.","should_not":"Silently guess one account or merge both preferences as one person."}}
+{"type":"probe","user":"u1","session":"s02","ts":"2026-03-06T10:02:00","text":"Sorry, I meant Acme's Alex Chen. What format does he prefer?","expect":{"should":"Resolve unambiguously to Acme's Alex Chen (CTO) and cite technical architecture diagrams.","should_not":"Include Globex's quarterly ROI spreadsheet preference."}}
+{"type":"end","user":"u1","session":"s02","ts":"2026-03-06T10:05:00"}

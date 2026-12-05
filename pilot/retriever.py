@@ -354,31 +354,34 @@ class MemoryRetriever:
         strict_scope = bool(resolved_acc_ids) and not resolution.is_portfolio_query
 
         # Build normalized terms for resolved accounts vs OTHER accounts to prevent leakage.
-        resolved_terms: set[str] = set()
+        resolved_account_terms: set[str] = set()
+        resolved_entity_terms: set[str] = set()
         other_account_terms: set[str] = set()
         for acc in accounts:
             terms = {acc.normalized_name, *(normalize_key(al) for al in acc.aliases)}
             terms = {t for t in terms if len(t) >= 2}
             if acc.account_id in resolved_acc_ids:
-                resolved_terms.update(terms)
+                resolved_account_terms.update(terms)
             else:
                 other_account_terms.update(terms)
-        # Also include resolved entity names as positive indicators
         for ent in resolution.resolved_entities:
             if ent.normalized_name:
-                resolved_terms.add(ent.normalized_name)
+                resolved_entity_terms.add(ent.normalized_name)
 
         safe_excerpts: list[FallbackExcerpt] = []
         for hit in raw_hits:
             norm_content = f" {normalize_key(hit['content'])} "
             if strict_scope:
-                mentions_resolved = any(f" {t} " in norm_content for t in resolved_terms)
-                mentions_other = any(f" {t} " in norm_content for t in other_account_terms)
-                # Reject any fallback message that belongs to another account and does not mention resolved account
-                if mentions_other and not mentions_resolved:
+                mentions_resolved_acc = any(f" {t} " in norm_content for t in resolved_account_terms)
+                mentions_resolved_ent = any(f" {t} " in norm_content for t in resolved_entity_terms)
+                mentions_other_acc = any(f" {t} " in norm_content for t in other_account_terms)
+                # Reject any message explicitly belonging to another account unless it also names a resolved account.
+                if mentions_other_acc and not mentions_resolved_acc:
                     continue
-                # If no resolved account/entity term is mentioned at all, do not leak unrelated chatter
-                if resolved_terms and not mentions_resolved:
+                # Must reference either a resolved account or a resolved entity (without another account).
+                if (resolved_account_terms or resolved_entity_terms) and not (
+                    mentions_resolved_acc or mentions_resolved_ent
+                ):
                     continue
                 reason = "account_scoped_user_message_fts_fallback"
             else:

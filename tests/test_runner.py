@@ -118,5 +118,7 @@ def test_runner_cli_scenario_dir_offline(tmp_path: Path, capsys) -> None:
     assert rc == 0
     stdout = capsys.readouterr().out
     payload = json.loads(stdout)
-    assert len(payload["runs"]) == 7
+    expected_count = len(list(SYNTHETIC_DIR.glob("*.jsonl")))
+    assert len(payload["runs"]) == expected_count
+    assert expected_count >= 7
     assert all(run["errors"] == 0 and run["token_violations"] == 0 for run in payload["runs"])
