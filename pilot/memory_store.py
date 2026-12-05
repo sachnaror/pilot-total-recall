@@ -52,9 +52,27 @@ def compute_memory_fingerprint(
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
+_FTS_STOPWORDS = frozenset(
+    {
+        "a", "an", "and", "any", "are", "as", "at", "be", "been", "being", "but",
+        "by", "can", "could", "did", "do", "does", "for", "from", "had", "has",
+        "have", "he", "her", "hers", "him", "his", "how", "if", "in", "into",
+        "is", "it", "its", "just", "me", "my", "no", "not", "of", "on", "or",
+        "our", "ours", "out", "please", "she", "should", "so", "some", "tell",
+        "than", "that", "the", "their", "theirs", "them", "then", "there",
+        "these", "they", "this", "those", "to", "us", "was", "we", "were",
+        "what", "when", "where", "which", "who", "whom", "why", "will", "with",
+        "would", "you", "your", "yours", "about", "know", "file", "record",
+        "recorded", "information", "details", "info", "give", "make", "need",
+        "want", "wants", "outline", "draft", "summarize", "summarise", "write",
+    }
+)
+
+
 def build_safe_fts_query(query: str, *, operator: str = "OR") -> str | None:
     """Convert arbitrary user text into a safe SQLite FTS5 MATCH expression."""
-    tokens = [tok.lower() for tok in _FTS_TOKEN_RE.findall(query) if len(tok) >= 2]
+    raw_tokens = [tok.lower() for tok in _FTS_TOKEN_RE.findall(query) if len(tok) >= 2]
+    tokens = [tok for tok in raw_tokens if tok not in _FTS_STOPWORDS]
     if not tokens:
         return None
     # Deduplicate while preserving order and cap length to keep FTS queries fast.
