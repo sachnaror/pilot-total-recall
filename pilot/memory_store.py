@@ -200,6 +200,7 @@ class MemoryStore:
     def __init__(self, storage: SQLiteStorage) -> None:
         self._storage = storage
         self._conn = storage._conn
+        self._lock = storage._lock
         self.apply_migrations()
 
     @property
@@ -208,7 +209,7 @@ class MemoryStore:
 
     def apply_migrations(self) -> None:
         """Apply idempotent Phase 2 schema migrations without touching Phase 1 data."""
-        with self._conn:
+        with self._lock:
             self._conn.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -445,7 +446,7 @@ class MemoryStore:
         content: str,
     ) -> None:
         """Index a persisted user message into messages_fts (never assistant messages)."""
-        with self._conn:
+        with self._storage.transaction():
             exists = self._conn.execute(
                 "SELECT 1 FROM messages_fts WHERE message_id = ?",
                 (message_id,),
@@ -476,7 +477,7 @@ class MemoryStore:
             raise ValueError("Account canonical_name must contain alphanumeric characters.")
         ts_iso = datetime_to_iso(ts)
 
-        with self._conn:
+        with self._storage.transaction():
             row = self._conn.execute(
                 """
                 SELECT account_id, user_id, canonical_name, normalized_name, created_at, updated_at
@@ -554,24 +555,25 @@ class MemoryStore:
         return self.get_account(user_id, account_id)  # type: ignore[return-value]
 
     def get_account(self, user_id: str, account_id: str) -> AccountRecord | None:
-        row = self._conn.execute(
-            """
-            SELECT account_id, user_id, canonical_name, normalized_name, created_at, updated_at
-            FROM accounts
-            WHERE user_id = ? AND account_id = ?
-            """,
-            (user_id, account_id),
-        ).fetchone()
-        if row is None:
-            return None
-        alias_rows = self._conn.execute(
-            """
-            SELECT alias FROM account_aliases
-            WHERE user_id = ? AND account_id = ?
-            ORDER BY alias ASC
-            """,
-            (user_id, account_id),
-        ).fetchall()
+        with self._lock:
+            row = self._conn.execute(
+                """
+                SELECT account_id, user_id, canonical_name, normalized_name, created_at, updated_at
+                FROM accounts
+                WHERE user_id = ? AND account_id = ?
+                """,
+                (user_id, account_id),
+            ).fetchone()
+            if row is None:
+                return None
+            alias_rows = self._conn.execute(
+                """
+                SELECT alias FROM account_aliases
+                WHERE user_id = ? AND account_id = ?
+                ORDER BY alias ASC
+                """,
+                (user_id, account_id),
+            ).fetchall()
         return AccountRecord(
             account_id=row["account_id"],
             user_id=row["user_id"],
@@ -583,25 +585,26 @@ class MemoryStore:
         )
 
     def list_accounts(self, user_id: str) -> list[AccountRecord]:
-        rows = self._conn.execute(
-            """
-            SELECT account_id, user_id, canonical_name, normalized_name, created_at, updated_at
-            FROM accounts
-            WHERE user_id = ?
-            ORDER BY canonical_name ASC
-            """,
-            (user_id,),
-        ).fetchall()
-        aliases_by_acc: dict[str, list[str]] = {}
-        for arow in self._conn.execute(
-            """
-            SELECT account_id, alias FROM account_aliases
-            WHERE user_id = ?
-            ORDER BY alias ASC
-            """,
-            (user_id,),
-        ).fetchall():
-            aliases_by_acc.setdefault(arow["account_id"], []).append(arow["alias"])
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT account_id, user_id, canonical_name, normalized_name, created_at, updated_at
+                FROM accounts
+                WHERE user_id = ?
+                ORDER BY canonical_name ASC
+                """,
+                (user_id,),
+            ).fetchall()
+            aliases_by_acc: dict[str, list[str]] = {}
+            for arow in self._conn.execute(
+                """
+                SELECT account_id, alias FROM account_aliases
+                WHERE user_id = ?
+                ORDER BY alias ASC
+                """,
+                (user_id,),
+            ).fetchall():
+                aliases_by_acc.setdefault(arow["account_id"], []).append(arow["alias"])
 
         return [
             AccountRecord(
@@ -658,7 +661,7 @@ class MemoryStore:
         norm_role = normalize_key(role) if role and role.strip() else None
         ts_iso = datetime_to_iso(ts)
 
-        with self._conn:
+        with self._storage.transaction():
             if account_id is not None:
                 row = self._conn.execute(
                     """
@@ -749,10 +752,11 @@ class MemoryStore:
         if entity_type is not None:
             clauses.append("entity_type = ?")
             params.append(entity_type)
-        rows = self._conn.execute(
-            f"SELECT * FROM entities WHERE {' AND '.join(clauses)} ORDER BY name ASC",
-            tuple(params),
-        ).fetchall()
+        with self._lock:
+            rows = self._conn.execute(
+                f"SELECT * FROM entities WHERE {' AND '.join(clauses)} ORDER BY name ASC",
+                tuple(params),
+            ).fetchall()
         return [self._row_to_entity(r) for r in rows]
 
     # ---- Memories & Sources ----
@@ -787,15 +791,16 @@ class MemoryStore:
         user_id: str,
         fingerprint: str,
     ) -> MemoryRecord | None:
-        row = self._conn.execute(
-            """
-            SELECT * FROM memories
-            WHERE user_id = ? AND fingerprint = ?
-            ORDER BY observed_at_epoch DESC
-            LIMIT 1
-            """,
-            (user_id, fingerprint),
-        ).fetchone()
+        with self._lock:
+            row = self._conn.execute(
+                """
+                SELECT * FROM memories
+                WHERE user_id = ? AND fingerprint = ?
+                ORDER BY observed_at_epoch DESC
+                LIMIT 1
+                """,
+                (user_id, fingerprint),
+            ).fetchone()
         return self._row_to_memory(row) if row is not None else None
 
     def find_active_memories_for_slot(
@@ -810,24 +815,25 @@ class MemoryStore:
         """Return active memories matching `(user_id, account_id, memory_type, norm(subject), norm(predicate))`."""
         norm_subj = normalize_key(subject)
         norm_pred = normalize_key(predicate)
-        if account_id is not None:
-            rows = self._conn.execute(
-                """
-                SELECT * FROM memories
-                WHERE user_id = ? AND account_id = ? AND memory_type = ? AND status = 'active'
-                ORDER BY observed_at_epoch DESC
-                """,
-                (user_id, account_id, memory_type),
-            ).fetchall()
-        else:
-            rows = self._conn.execute(
-                """
-                SELECT * FROM memories
-                WHERE user_id = ? AND account_id IS NULL AND memory_type = ? AND status = 'active'
-                ORDER BY observed_at_epoch DESC
-                """,
-                (user_id, memory_type),
-            ).fetchall()
+        with self._lock:
+            if account_id is not None:
+                rows = self._conn.execute(
+                    """
+                    SELECT * FROM memories
+                    WHERE user_id = ? AND account_id = ? AND memory_type = ? AND status = 'active'
+                    ORDER BY observed_at_epoch DESC
+                    """,
+                    (user_id, account_id, memory_type),
+                ).fetchall()
+            else:
+                rows = self._conn.execute(
+                    """
+                    SELECT * FROM memories
+                    WHERE user_id = ? AND account_id IS NULL AND memory_type = ? AND status = 'active'
+                    ORDER BY observed_at_epoch DESC
+                    """,
+                    (user_id, memory_type),
+                ).fetchall()
         matched: list[MemoryRecord] = []
         for row in rows:
             if (
@@ -870,7 +876,7 @@ class MemoryStore:
             predicate=predicate,
             value_text=value_text,
         )
-        with self._conn:
+        with self._storage.transaction():
             self._conn.execute(
                 """
                 INSERT INTO memories (
@@ -956,7 +962,7 @@ class MemoryStore:
         excerpt: str,
     ) -> None:
         """Record an additional corroborating source message for an existing memory."""
-        with self._conn:
+        with self._storage.transaction():
             self._conn.execute(
                 """
                 INSERT OR IGNORE INTO memory_sources (
@@ -981,7 +987,7 @@ class MemoryStore:
         memory_id: str,
         status: str,
     ) -> None:
-        with self._conn:
+        with self._storage.transaction():
             self._conn.execute(
                 """
                 UPDATE memories
@@ -1045,7 +1051,8 @@ class MemoryStore:
             sql += " LIMIT ?"
             params.append(limit)
 
-        rows = self._conn.execute(sql, tuple(params)).fetchall()
+        with self._lock:
+            rows = self._conn.execute(sql, tuple(params)).fetchall()
         return [self._row_to_memory(r) for r in rows]
 
     def search_memories_fts(
@@ -1079,19 +1086,20 @@ class MemoryStore:
                 return []
 
         params.append(limit)
-        rows = self._conn.execute(
-            f"""
-            SELECT m.*, bm25(memories_fts) AS rank_score
-            FROM memories_fts
-            JOIN memories m
-              ON m.user_id = memories_fts.user_id
-             AND m.memory_id = memories_fts.memory_id
-            WHERE {' AND '.join(clauses)}
-            ORDER BY rank_score ASC
-            LIMIT ?
-            """,
-            tuple(params),
-        ).fetchall()
+        with self._lock:
+            rows = self._conn.execute(
+                f"""
+                SELECT m.*, bm25(memories_fts) AS rank_score
+                FROM memories_fts
+                JOIN memories m
+                  ON m.user_id = memories_fts.user_id
+                 AND m.memory_id = memories_fts.memory_id
+                WHERE {' AND '.join(clauses)}
+                ORDER BY rank_score ASC
+                LIMIT ?
+                """,
+                tuple(params),
+            ).fetchall()
         # SQLite bm25() returns smaller (often negative) values for better matches;
         # convert to a positive relevance score where higher is better.
         results: list[tuple[MemoryRecord, float]] = []
@@ -1116,22 +1124,23 @@ class MemoryStore:
         if not fts_expr:
             return []
 
-        rows = self._conn.execute(
-            """
-            SELECT m.message_id, m.user_id, m.session_id, m.content,
-                   m.timestamp, m.timestamp_epoch, bm25(messages_fts) AS rank_score
-            FROM messages_fts
-            JOIN messages m
-              ON m.message_id = messages_fts.message_id
-             AND m.user_id = messages_fts.user_id
-            WHERE messages_fts MATCH ?
-              AND m.user_id = ?
-              AND m.role = 'user'
-            ORDER BY rank_score ASC
-            LIMIT ?
-            """,
-            (fts_expr, user_id, limit * 2),
-        ).fetchall()
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT m.message_id, m.user_id, m.session_id, m.content,
+                       m.timestamp, m.timestamp_epoch, bm25(messages_fts) AS rank_score
+                FROM messages_fts
+                JOIN messages m
+                  ON m.message_id = messages_fts.message_id
+                 AND m.user_id = messages_fts.user_id
+                WHERE messages_fts MATCH ?
+                  AND m.user_id = ?
+                  AND m.role = 'user'
+                ORDER BY rank_score ASC
+                LIMIT ?
+                """,
+                (fts_expr, user_id, limit * 2),
+            ).fetchall()
 
         excluded = exclude_message_ids or set()
         results: list[dict[str, Any]] = []
@@ -1171,7 +1180,7 @@ class MemoryStore:
     ) -> RelationshipRecord:
         rel_id = f"rel_{uuid.uuid4().hex[:12]}"
         obs_iso = datetime_to_iso(observed_at)
-        with self._conn:
+        with self._storage.transaction():
             existing = self._conn.execute(
                 """
                 SELECT * FROM memory_relationships
@@ -1252,7 +1261,7 @@ class MemoryStore:
         increment_attempts: bool = True,
     ) -> ExtractionStatusRecord:
         ts_iso = datetime_to_iso(ts)
-        with self._conn:
+        with self._storage.transaction():
             existing = self._conn.execute(
                 "SELECT attempts FROM extraction_status WHERE message_id = ?",
                 (message_id,),
@@ -1316,25 +1325,27 @@ class MemoryStore:
             clauses.append("m.message_id != ?")
             params.append(exclude_message_id)
         params.append(limit)
-        rows = self._conn.execute(
-            f"""
-            SELECT m.message_id, m.user_id, m.session_id, m.content,
-                   m.timestamp, e.attempts, e.status
-            FROM extraction_status e
-            JOIN messages m ON m.message_id = e.message_id AND m.user_id = e.user_id
-            WHERE {' AND '.join(clauses)}
-            ORDER BY m.timestamp_epoch ASC, m.seq ASC
-            LIMIT ?
-            """,
-            tuple(params),
-        ).fetchall()
+        with self._lock:
+            rows = self._conn.execute(
+                f"""
+                SELECT m.message_id, m.user_id, m.session_id, m.content,
+                       m.timestamp, e.attempts, e.status
+                FROM extraction_status e
+                JOIN messages m ON m.message_id = e.message_id AND m.user_id = e.user_id
+                WHERE {' AND '.join(clauses)}
+                ORDER BY m.timestamp_epoch ASC, m.seq ASC
+                LIMIT ?
+                """,
+                tuple(params),
+            ).fetchall()
         return [dict(r) for r in rows]
 
     def get_extraction_status(self, message_id: str) -> ExtractionStatusRecord | None:
-        row = self._conn.execute(
-            "SELECT * FROM extraction_status WHERE message_id = ?",
-            (message_id,),
-        ).fetchone()
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM extraction_status WHERE message_id = ?",
+                (message_id,),
+            ).fetchone()
         if row is None:
             return None
         return ExtractionStatusRecord(
@@ -1351,7 +1362,7 @@ class MemoryStore:
     # ---- Turn Diagnostics ----
 
     def save_turn_diagnostic(self, record: TurnDiagnosticRecord) -> None:
-        with self._conn:
+        with self._storage.transaction():
             self._conn.execute(
                 """
                 INSERT INTO turn_diagnostics (
@@ -1414,15 +1425,16 @@ class MemoryStore:
             params.append(session_id)
         where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         params.append(limit)
-        rows = self._conn.execute(
-            f"""
-            SELECT * FROM turn_diagnostics
-            {where_sql}
-            ORDER BY rowid DESC
-            LIMIT ?
-            """,
-            tuple(params),
-        ).fetchall()
+        with self._lock:
+            rows = self._conn.execute(
+                f"""
+                SELECT * FROM turn_diagnostics
+                {where_sql}
+                ORDER BY rowid DESC
+                LIMIT ?
+                """,
+                tuple(params),
+            ).fetchall()
         return [
             TurnDiagnosticRecord(
                 diagnostic_id=row["diagnostic_id"],
@@ -1459,19 +1471,21 @@ class MemoryStore:
     # ---- Helper Queries for UI / Diagnostics ----
 
     def list_users(self) -> list[str]:
-        rows = self._conn.execute("SELECT user_id FROM users ORDER BY user_id ASC").fetchall()
+        with self._lock:
+            rows = self._conn.execute("SELECT user_id FROM users ORDER BY user_id ASC").fetchall()
         return [row["user_id"] for row in rows]
 
     def list_sessions(self, user_id: str) -> list[dict[str, Any]]:
-        rows = self._conn.execute(
-            """
-            SELECT user_id, session_id, started_at, ended_at, status
-            FROM sessions
-            WHERE user_id = ?
-            ORDER BY started_at DESC
-            """,
-            (user_id,),
-        ).fetchall()
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT user_id, session_id, started_at, ended_at, status
+                FROM sessions
+                WHERE user_id = ?
+                ORDER BY started_at DESC
+                """,
+                (user_id,),
+            ).fetchall()
         return [dict(r) for r in rows]
 
     def get_recent_account_ids_for_session(
@@ -1482,15 +1496,16 @@ class MemoryStore:
         limit: int = 10,
     ) -> list[str]:
         """Return distinct account_ids recently referenced in `session_id`, newest first."""
-        rows = self._conn.execute(
-            """
-            SELECT account_id, MAX(observed_at_epoch) AS latest
-            FROM memories
-            WHERE user_id = ? AND source_session_id = ? AND account_id IS NOT NULL
-            GROUP BY account_id
-            ORDER BY latest DESC
-            LIMIT ?
-            """,
-            (user_id, session_id, limit),
-        ).fetchall()
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT account_id, MAX(observed_at_epoch) AS latest
+                FROM memories
+                WHERE user_id = ? AND source_session_id = ? AND account_id IS NOT NULL
+                GROUP BY account_id
+                ORDER BY latest DESC
+                LIMIT ?
+                """,
+                (user_id, session_id, limit),
+            ).fetchall()
         return [row["account_id"] for row in rows]

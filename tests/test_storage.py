@@ -178,3 +178,98 @@ def test_foreign_key_violation_rejected(tmp_path: Path) -> None:
                 )
     finally:
         storage.close()
+
+
+def test_sqlite_storage_safe_across_threads(tmp_path: Path) -> None:
+    """Verify concurrent shared-connection multi-thread writes serialize safely via RLock."""
+    import threading
+    from pilot.memory_store import MemoryStore
+
+    storage = SQLiteStorage(tmp_path / "threaded_state")
+    store = MemoryStore(storage)
+    errors: list[Exception] = []
+
+    def _worker(worker_idx: int) -> None:
+        try:
+            for i in range(10):
+                t = datetime.fromisoformat(f"2026-03-01T09:{worker_idx:02d}:{i:02d}")
+                msg = storage.save_message(
+                    "u1", f"s{worker_idx:02d}", "user", f"Acme note w{worker_idx}-{i}", t
+                )
+                store.index_user_message(
+                    message_id=msg.message_id,
+                    user_id="u1",
+                    session_id=f"s{worker_idx:02d}",
+                    content=msg.content,
+                )
+                acc = store.upsert_account(user_id="u1", canonical_name="Acme", ts=t)
+                store.insert_memory(
+                    user_id="u1",
+                    account_id=acc.account_id,
+                    entity_id=None,
+                    memory_type="episodic",
+                    subject="Acme",
+                    predicate="meeting_note",
+                    value_text=f"Note w{worker_idx}-{i}",
+                    original_source_text=msg.content,
+                    source_message_id=msg.message_id,
+                    source_session_id=f"s{worker_idx:02d}",
+                    observed_at=t,
+                )
+        except Exception as exc:
+            errors.append(exc)
+
+    try:
+        threads = [threading.Thread(target=_worker, args=(idx,)) for idx in range(5)]
+        for th in threads:
+            th.start()
+        for th in threads:
+            th.join()
+
+        assert errors == []
+        msgs = storage.get_user_messages("u1")
+        assert len(msgs) == 50
+        assert len({m.seq for m in msgs}) == 50
+        assert len(store.list_memories("u1")) == 50
+    finally:
+        storage.close()
+
+
+def test_sqlite_concurrent_multiple_connections_wal(tmp_path: Path) -> None:
+    """Verify multiple independent SQLiteStorage connections writing concurrently to the same DB."""
+    import threading
+
+    db_dir = tmp_path / "multi_conn_wal"
+    # Pre-initialize schema once before concurrent workers open independent connections
+    init_storage = SQLiteStorage(db_dir)
+    init_storage.close()
+
+    errors: list[Exception] = []
+
+    def _conn_worker(worker_idx: int) -> None:
+        conn_storage = SQLiteStorage(db_dir)
+        try:
+            for i in range(8):
+                t = datetime.fromisoformat(f"2026-03-02T10:{worker_idx:02d}:{i:02d}")
+                conn_storage.save_message(
+                    "u_shared", f"s{worker_idx:02d}", "user", f"conn-{worker_idx}-msg-{i}", t
+                )
+        except Exception as exc:
+            errors.append(exc)
+        finally:
+            conn_storage.close()
+
+    threads = [threading.Thread(target=_conn_worker, args=(idx,)) for idx in range(4)]
+    for th in threads:
+        th.start()
+    for th in threads:
+        th.join()
+
+    assert errors == []
+    verifier = SQLiteStorage(db_dir)
+    try:
+        msgs = verifier.get_user_messages("u_shared")
+        assert len(msgs) == 32
+        assert len({m.seq for m in msgs}) == 32
+    finally:
+        verifier.close()

@@ -1,0 +1,14 @@
+# Local-only Streamlit configuration for Pilot Total Recall.
+# Binds explicitly to IPv4 loopback (127.0.0.1:8501) while keeping both
+# CORS and XSRF protection enabled for safe browser operation.
+
+[server]
+address = "127.0.0.1"
+port = 8501
+headless = true
+enableCORS = true
+enableXsrfProtection = true
+
+[browser]
+serverAddress = "127.0.0.1"
+gatherUsageStats = false

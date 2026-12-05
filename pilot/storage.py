@@ -7,12 +7,14 @@ from the caller-provided `ts` parameter (never the system wall clock).
 
 from __future__ import annotations
 
+import contextlib
 import sqlite3
+import threading
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Protocol, runtime_checkable
+from typing import Iterator, Protocol, runtime_checkable
 
 
 def datetime_to_iso(ts: datetime) -> str:
@@ -142,20 +144,51 @@ class SQLiteStorage:
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.db_path = self.data_dir / db_filename
 
-        # Each SQLiteStorage instance owns its own connection; no shared global mutable state.
-        self._conn = sqlite3.connect(str(self.db_path), timeout=30.0)
+        # Each SQLiteStorage instance owns its own connection and re-entrant lock;
+        # no shared global mutable state. `check_same_thread=False` + `self._lock`
+        # + `BEGIN IMMEDIATE` transactions guarantee thread-safe and concurrent-connection
+        # ACID writes under SQLite WAL mode (e.g., across Streamlit ScriptRunner threads).
+        self._lock = threading.RLock()
+        self._tx_depth = 0
+        self._conn = sqlite3.connect(
+            str(self.db_path),
+            timeout=30.0,
+            check_same_thread=False,
+            isolation_level=None,
+        )
         self._conn.row_factory = sqlite3.Row
         self._configure_connection()
         self._initialize_schema()
 
+    @contextlib.contextmanager
+    def transaction(self) -> Iterator[sqlite3.Connection]:
+        """Execute a thread-safe, re-entrant `BEGIN IMMEDIATE` write transaction."""
+        with self._lock:
+            is_outer = self._tx_depth == 0
+            if is_outer:
+                self._conn.execute("BEGIN IMMEDIATE;")
+            self._tx_depth += 1
+            try:
+                yield self._conn
+            except Exception:
+                self._tx_depth -= 1
+                if is_outer and self._conn.in_transaction:
+                    self._conn.execute("ROLLBACK;")
+                raise
+            else:
+                self._tx_depth -= 1
+                if is_outer and self._conn.in_transaction:
+                    self._conn.execute("COMMIT;")
+
     def _configure_connection(self) -> None:
-        self._conn.execute("PRAGMA foreign_keys = ON;")
-        self._conn.execute("PRAGMA journal_mode = WAL;")
-        self._conn.execute("PRAGMA synchronous = NORMAL;")
-        self._conn.execute("PRAGMA busy_timeout = 5000;")
+        with self._lock:
+            self._conn.execute("PRAGMA foreign_keys = ON;")
+            self._conn.execute("PRAGMA journal_mode = WAL;")
+            self._conn.execute("PRAGMA synchronous = NORMAL;")
+            self._conn.execute("PRAGMA busy_timeout = 10000;")
 
     def _initialize_schema(self) -> None:
-        with self._conn:
+        with self._lock:
             self._conn.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS users (
@@ -237,7 +270,7 @@ class SQLiteStorage:
     def ensure_user(self, user_id: str, ts: datetime) -> UserRecord:
         self._validate_id(user_id, "user_id")
         ts_iso = datetime_to_iso(ts)
-        with self._conn:
+        with self.transaction():
             self._conn.execute(
                 """
                 INSERT OR IGNORE INTO users (user_id, created_at)
@@ -256,7 +289,7 @@ class SQLiteStorage:
         self._validate_id(session_id, "session_id")
         ts_iso = datetime_to_iso(ts)
 
-        with self._conn:
+        with self.transaction():
             self._conn.execute(
                 "INSERT OR IGNORE INTO users (user_id, created_at) VALUES (?, ?)",
                 (user_id, ts_iso),
@@ -311,7 +344,7 @@ class SQLiteStorage:
         self._validate_id(session_id, "session_id")
         ts_iso = datetime_to_iso(ts)
 
-        with self._conn:
+        with self.transaction():
             self._conn.execute(
                 "INSERT OR IGNORE INTO users (user_id, created_at) VALUES (?, ?)",
                 (user_id, ts_iso),
@@ -346,14 +379,15 @@ class SQLiteStorage:
     def get_session(self, user_id: str, session_id: str) -> SessionRecord | None:
         self._validate_id(user_id, "user_id")
         self._validate_id(session_id, "session_id")
-        row = self._conn.execute(
-            """
-            SELECT user_id, session_id, started_at, ended_at, status
-            FROM sessions
-            WHERE user_id = ? AND session_id = ?
-            """,
-            (user_id, session_id),
-        ).fetchone()
+        with self._lock:
+            row = self._conn.execute(
+                """
+                SELECT user_id, session_id, started_at, ended_at, status
+                FROM sessions
+                WHERE user_id = ? AND session_id = ?
+                """,
+                (user_id, session_id),
+            ).fetchone()
         if row is None:
             return None
         return SessionRecord(
@@ -385,7 +419,7 @@ class SQLiteStorage:
         ts_epoch = datetime_to_sort_epoch(ts)
         message_id = uuid.uuid4().hex
 
-        with self._conn:
+        with self.transaction():
             # Ensure user and session exist even if start_session() was omitted.
             self._conn.execute(
                 "INSERT OR IGNORE INTO users (user_id, created_at) VALUES (?, ?)",
@@ -474,33 +508,34 @@ class SQLiteStorage:
             params.append(exclude_message_id)
         where_sql = " AND ".join(where_clauses)
 
-        if limit is not None:
-            if limit <= 0:
-                return []
-            params.append(limit)
-            rows = self._conn.execute(
-                f"""
-                SELECT message_id, user_id, session_id, role, content,
-                       timestamp, timestamp_epoch, seq, input_tokens, output_tokens
-                FROM messages
-                WHERE {where_sql}
-                ORDER BY timestamp_epoch DESC, seq DESC
-                LIMIT ?
-                """,
-                tuple(params),
-            ).fetchall()
-            rows.reverse()
-        else:
-            rows = self._conn.execute(
-                f"""
-                SELECT message_id, user_id, session_id, role, content,
-                       timestamp, timestamp_epoch, seq, input_tokens, output_tokens
-                FROM messages
-                WHERE {where_sql}
-                ORDER BY timestamp_epoch ASC, seq ASC
-                """,
-                tuple(params),
-            ).fetchall()
+        with self._lock:
+            if limit is not None:
+                if limit <= 0:
+                    return []
+                params.append(limit)
+                rows = self._conn.execute(
+                    f"""
+                    SELECT message_id, user_id, session_id, role, content,
+                           timestamp, timestamp_epoch, seq, input_tokens, output_tokens
+                    FROM messages
+                    WHERE {where_sql}
+                    ORDER BY timestamp_epoch DESC, seq DESC
+                    LIMIT ?
+                    """,
+                    tuple(params),
+                ).fetchall()
+                rows.reverse()
+            else:
+                rows = self._conn.execute(
+                    f"""
+                    SELECT message_id, user_id, session_id, role, content,
+                           timestamp, timestamp_epoch, seq, input_tokens, output_tokens
+                    FROM messages
+                    WHERE {where_sql}
+                    ORDER BY timestamp_epoch ASC, seq ASC
+                    """,
+                    tuple(params),
+                ).fetchall()
 
         return [self._row_to_message(row) for row in rows]
 
@@ -511,20 +546,21 @@ class SQLiteStorage:
     ) -> list[MessageRecord]:
         self._validate_id(user_id, "user_id")
         self._validate_id(session_id, "session_id")
-        rows = self._conn.execute(
-            """
-            SELECT message_id, user_id, session_id, role, content,
-                   timestamp, timestamp_epoch, seq, input_tokens, output_tokens
-            FROM messages
-            WHERE user_id = ? AND session_id = ?
-            ORDER BY timestamp_epoch ASC, seq ASC
-            """,
-            (user_id, session_id),
-        ).fetchall()
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT message_id, user_id, session_id, role, content,
+                       timestamp, timestamp_epoch, seq, input_tokens, output_tokens
+                FROM messages
+                WHERE user_id = ? AND session_id = ?
+                ORDER BY timestamp_epoch ASC, seq ASC
+                """,
+                (user_id, session_id),
+            ).fetchall()
         return [self._row_to_message(row) for row in rows]
 
     def record_llm_usage(self, record: LLMUsageRecord) -> None:
-        with self._conn:
+        with self.transaction():
             self._conn.execute(
                 """
                 INSERT INTO llm_usage (
@@ -574,19 +610,20 @@ class SQLiteStorage:
             params.append(call_type)
 
         where_sql = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
-        rows = self._conn.execute(
-            f"""
-            SELECT request_id, user_id, session_id, model, call_type,
-                   preflight_tokens, input_tokens, output_tokens,
-                   cached_tokens, thoughts_tokens, token_discrepancy,
-                   estimated_cost, api_latency_ms, end_to_end_latency_ms,
-                   retry_attempts, budget_violation, status, error_message, timestamp
-            FROM llm_usage
-            {where_sql}
-            ORDER BY rowid ASC
-            """,
-            tuple(params),
-        ).fetchall()
+        with self._lock:
+            rows = self._conn.execute(
+                f"""
+                SELECT request_id, user_id, session_id, model, call_type,
+                       preflight_tokens, input_tokens, output_tokens,
+                       cached_tokens, thoughts_tokens, token_discrepancy,
+                       estimated_cost, api_latency_ms, end_to_end_latency_ms,
+                       retry_attempts, budget_violation, status, error_message, timestamp
+                FROM llm_usage
+                {where_sql}
+                ORDER BY rowid ASC
+                """,
+                tuple(params),
+            ).fetchall()
 
         return [
             LLMUsageRecord(
@@ -618,4 +655,5 @@ class SQLiteStorage:
         ]
 
     def close(self) -> None:
-        self._conn.close()
+        with self._lock:
+            self._conn.close()
