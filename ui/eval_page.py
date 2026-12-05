@@ -177,7 +177,12 @@ def render_evaluation_lab() -> None:
                             st.error(f"Benchmark failed: {exc}")
 
         with col_load:
-            saved_reports = sorted(Path("results").rglob("benchmark_results.json")) if Path("results").exists() else []
+            saved_reports = sorted(
+                [
+                    *(Path("reports").rglob("benchmark_results.json") if Path("reports").exists() else []),
+                    *(Path("results").rglob("benchmark_results.json") if Path("results").exists() else []),
+                ]
+            )
             if saved_reports:
                 picked = st.selectbox(
                     "Or load saved benchmark report",

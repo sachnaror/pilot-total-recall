@@ -318,6 +318,14 @@ def _load_intelligent_diagnostics_map(data_dir: str) -> tuple[dict[tuple[str, st
     return by_key, degraded
 
 
+def _portable_scenario_path(path: Path) -> str:
+    """Convert local paths into repository-relative POSIX strings for clean sanitized reports."""
+    try:
+        return path.resolve().relative_to(Path.cwd().resolve()).as_posix()
+    except ValueError:
+        return path.name
+
+
 def run_comparative_benchmark(
     scenario_paths: Sequence[str | Path],
     *,
@@ -326,6 +334,7 @@ def run_comparative_benchmark(
     judge_provider: LLMProvider | None = None,
     allow_custom_fake_judge: bool = False,
     output_dir: str | Path | None = None,
+    max_cost_usd: float | None = None,
 ) -> BenchmarkReport:
     """Run BaselineAssistant vs. Assistant across scenarios, judge probes, and emit reports."""
     paths = [Path(p) for p in scenario_paths]
@@ -349,8 +358,13 @@ def run_comparative_benchmark(
 
     comparisons: list[ScenarioComparison] = []
     failed_probe_records: list[dict[str, Any]] = []
+    cumulative_spend_usd = 0.0
+    stopped_by_cost_cap = False
 
     for sc_path in paths:
+        if max_cost_usd is not None and cumulative_spend_usd >= max_cost_usd:
+            stopped_by_cost_cap = True
+            break
         sc_name = sc_path.stem
         is_synthetic = "synthetic" in str(sc_path).lower() or sc_name.startswith(
             ("synthetic_", "phase2_", "custom_", "weakness_")
@@ -487,7 +501,7 @@ def run_comparative_benchmark(
         comparisons.append(
             ScenarioComparison(
                 scenario_name=sc_name,
-                scenario_path=str(sc_path),
+                scenario_path=_portable_scenario_path(sc_path),
                 is_synthetic=is_synthetic,
                 baseline=b_metrics,
                 intelligent=i_metrics,
@@ -496,6 +510,7 @@ def run_comparative_benchmark(
                 probes=probe_rows,
             )
         )
+        cumulative_spend_usd += b_metrics.total_cost_usd + i_metrics.total_cost_usd
 
     base_overall = _aggregate_mode_metrics("baseline", [c.baseline for c in comparisons])
     intel_overall = _aggregate_mode_metrics("intelligent", [c.intelligent for c in comparisons])
@@ -527,6 +542,8 @@ def run_comparative_benchmark(
         "baseline_failure_modes": base_overall.failure_modes,
         "intelligent_failure_modes": intel_overall.failure_modes,
         "intelligent_degraded_turns": intel_overall.degraded_turns,
+        "stopped_due_to_cost_cap": stopped_by_cost_cap,
+        "max_cost_usd": max_cost_usd,
         "failed_probes": failed_probe_records,
     }
 
@@ -729,6 +746,12 @@ def _build_cli_parser() -> argparse.ArgumentParser:
         default=None,
         help="Optional persistent JSONL development usage ledger path.",
     )
+    parser.add_argument(
+        "--max-cost-usd",
+        type=float,
+        default=None,
+        help="Optional spending safeguard cap in USD; stops before next scenario once reached.",
+    )
     return parser
 
 
@@ -760,6 +783,7 @@ def main(argv: list[str] | None = None) -> int:
         config=cfg,
         judge_config=judge_cfg,
         output_dir=args.output_dir,
+        max_cost_usd=args.max_cost_usd,
     )
     summary = {
         "output_dir": str(args.output_dir),

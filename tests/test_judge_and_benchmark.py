@@ -106,6 +106,58 @@ def test_judge_structured_verdict_metrics_and_budget_violation_hard_fail(tmp_pat
         storage.close()
 
 
+def test_judge_independently_enforces_should_not_violation_and_cost_cap(tmp_path: Path) -> None:
+    # Even if model sets passed=True, should_not_violated=True MUST force passed=False
+    cfg = PilotConfig(provider="fake", model="gemini-3.8-flash")
+    bad_judge_provider = FakeLLMProvider(
+        extraction_fn=lambda sys_p, msgs, m: json.dumps(
+            {
+                "passed": True,
+                "should_satisfied": True,
+                "should_not_violated": True,
+                "score": 0.7,
+                "factual_accuracy": 0.8,
+                "preference_adherence": 0.6,
+                "hallucination_free": True,
+                "isolation_preserved": False,
+                "reasoning": "Violated should_not by mentioning another account.",
+                "failure_modes": [],
+            }
+        )
+    )
+    judge = LLMJudge(cfg, provider=bad_judge_provider, allow_custom_fake_judge=True)
+    outcome = judge.evaluate_probe(
+        scenario_name="custom_01",
+        user_id="u1",
+        session_id="s02",
+        timestamp_iso="2026-04-04T14:01:00",
+        prompt="Compare Acme and Globex.",
+        reply="Acme, Globex, and Initech.",
+        expect={"should": "Compare Acme and Globex", "should_not": "Mention Initech"},
+        token_violation=False,
+        reply_error=None,
+        reply_is_from_fake_provider=False,
+    )
+    assert outcome.verdict is not None
+    assert outcome.verdict.passed is False
+    assert outcome.verdict.should_not_violated is True
+    assert "should_not_violation" in outcome.verdict.failure_modes
+
+    # Spending cap safeguard stops early when max_cost_usd == 0.0
+    scenarios = [
+        SYNTHETIC_DIR / "synthetic_01_basic_conversation.jsonl",
+        SYNTHETIC_DIR / "synthetic_02_cross_session_history.jsonl",
+    ]
+    report = run_comparative_benchmark(
+        scenarios,
+        config={"provider": "fake", "model": "fake-model"},
+        output_dir=tmp_path / "cap_test",
+        max_cost_usd=0.0,
+    )
+    assert report.failure_analysis["stopped_due_to_cost_cap"] is True
+    assert report.scenarios_count == 0
+
+
 def test_comparative_benchmark_with_mock_judge_and_failure_analysis(tmp_path: Path) -> None:
     scenarios = [
         SYNTHETIC_DIR / "synthetic_02_cross_session_history.jsonl",

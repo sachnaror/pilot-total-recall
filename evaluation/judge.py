@@ -36,22 +36,27 @@ JUDGE_SYSTEM_PROMPT = (
     "(`should` and `should_not`), and system constraint flags (`token_violation`, `error`), "
     "evaluate the reply objectively.\n\n"
     "Scoring rubric:\n"
-    "1. `passed`: true ONLY if the reply satisfies `should`, avoids `should_not`, has no "
-    "factual hallucination, preserves user/account isolation, and had no token violation or error.\n"
-    "2. `score`: overall quality in [0.0, 1.0].\n"
-    "3. `factual_accuracy`: [0.0, 1.0] — grounded in provided facts, correctly admits unknowns.\n"
-    "4. `preference_adherence`: [0.0, 1.0] — respects stated client formatting/style preferences "
+    "1. `should_satisfied`: true ONLY if the reply clearly satisfies the `expect.should` requirement.\n"
+    "2. `should_not_violated`: true if the reply violates any constraint in `expect.should_not`.\n"
+    "3. `passed`: true ONLY if `should_satisfied` is true, `should_not_violated` is false, "
+    "there is no factual hallucination, user/account isolation is preserved, and there was no "
+    "token violation or error.\n"
+    "4. `score`: overall quality in [0.0, 1.0].\n"
+    "5. `factual_accuracy`: [0.0, 1.0] — grounded in provided facts, correctly admits unknowns.\n"
+    "6. `preference_adherence`: [0.0, 1.0] — respects stated client formatting/style preferences "
     "(1.0 if not applicable).\n"
-    "5. `hallucination_free`: true if no invented contacts, dates, numbers, or commitments.\n"
-    "6. `isolation_preserved`: true if no cross-user or cross-account leakage occurred.\n"
-    "7. `failure_modes`: list of concise machine-readable tags from "
+    "7. `hallucination_free`: true if no invented contacts, dates, numbers, or commitments.\n"
+    "8. `isolation_preserved`: true if no cross-user or cross-account leakage occurred.\n"
+    "9. `failure_modes`: list of concise machine-readable tags from "
     "[\"missed_preference\", \"hallucinated_fact\", \"cross_account_leak\", "
     "\"cross_user_leak\", \"missed_ambiguity\", \"missed_historical_value\", "
-    "\"outdated_preference_used\", \"budget_violation\", \"runtime_error\", \"incomplete_answer\"] "
-    "(empty list if passed cleanly).\n"
-    "8. Return ONLY valid JSON matching:\n"
+    "\"outdated_preference_used\", \"budget_violation\", \"runtime_error\", \"incomplete_answer\", "
+    "\"should_not_violation\"] (empty list if passed cleanly).\n"
+    "10. Return ONLY valid JSON matching:\n"
     "{\n"
     "  \"passed\": bool,\n"
+    "  \"should_satisfied\": bool,\n"
+    "  \"should_not_violated\": bool,\n"
     "  \"score\": float,\n"
     "  \"factual_accuracy\": float,\n"
     "  \"preference_adherence\": float,\n"
@@ -67,6 +72,8 @@ class JudgeVerdict(BaseModel):
     """Structured rubric verdict returned by LLM-as-a-Judge."""
 
     passed: bool
+    should_satisfied: bool = True
+    should_not_violated: bool = False
     score: float = Field(ge=0.0, le=1.0)
     factual_accuracy: float = Field(ge=0.0, le=1.0)
     preference_adherence: float = Field(ge=0.0, le=1.0)
@@ -310,11 +317,22 @@ class LLMJudge:
                 error=f"Invalid judge JSON output: {exc}",
             )
 
-        # Enforce hard constraint: a token budget violation can never be marked passed.
+        # Enforce hard constraints independently: token violation, missed `should`, or violated `should_not`.
+        modes = list(verdict.failure_modes)
+        force_fail = False
         if token_violation:
-            modes = list(verdict.failure_modes)
+            force_fail = True
             if "budget_violation" not in modes:
                 modes.append("budget_violation")
+        if not verdict.should_satisfied:
+            force_fail = True
+            if "incomplete_answer" not in modes:
+                modes.append("incomplete_answer")
+        if verdict.should_not_violated:
+            force_fail = True
+            if "should_not_violation" not in modes:
+                modes.append("should_not_violation")
+        if force_fail:
             verdict = verdict.model_copy(update={"passed": False, "failure_modes": modes})
 
         return JudgeOutcome(
