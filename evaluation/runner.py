@@ -491,6 +491,12 @@ def main(argv: list[str] | None = None) -> int:
                 "reply_output_tokens": res.usage_summary["by_call_type"]
                 .get("reply", {})
                 .get("output_tokens", 0),
+                "helper_calls": res.usage_summary["by_call_type"]
+                .get("memory_helper", {})
+                .get("calls", 0),
+                "helper_cost_usd": res.usage_summary["by_call_type"]
+                .get("memory_helper", {})
+                .get("estimated_cost_usd", 0.0),
                 "estimated_cost_usd": res.usage_summary["overall"]["estimated_cost_usd"],
                 "median_reply_e2e_ms": res.usage_summary["by_call_type"]
                 .get("reply", {})

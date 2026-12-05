@@ -60,6 +60,24 @@ class TokenManager:
         self._config = config
         self._metrics = metrics
 
+    def count_exact(
+        self,
+        *,
+        system_prompt: str,
+        messages: Sequence[ChatMessage],
+        user_id: str,
+        session_id: str,
+        timestamp_iso: str,
+    ) -> int:
+        """Public wrapper invoking exact provider token counting with metrics logging."""
+        return self._count_exact(
+            system_prompt=system_prompt,
+            messages=messages,
+            user_id=user_id,
+            session_id=session_id,
+            timestamp_iso=timestamp_iso,
+        )
+
     def _count_exact(
         self,
         *,

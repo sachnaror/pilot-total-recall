@@ -3,27 +3,28 @@
 Preserves the exact class names, method names, signatures, argument order,
 and return types required by the external evaluation harness.
 
-In Phase 1, Assistant delegates via composition to BaselineAssistant.
-In Phase 2, Assistant will delegate to the intelligent memory engine while
-BaselineAssistant remains unchanged for comparative benchmarking.
+In Phase 2, Assistant delegates via composition to IntelligentAssistant while
+BaselineAssistant (`pilot/baseline.py`) remains frozen and independently runnable
+for fair comparative benchmarking.
 """
 
 from __future__ import annotations
 
 from datetime import datetime
 
-from pilot.baseline import BaselineAssistant, Reply
+from pilot.baseline import Reply
+from pilot.intelligent import IntelligentAssistant
 
 
 class Assistant:
-    """External Pilot AI Assistant contract."""
+    """External Pilot AI Assistant contract (Phase 2: Intelligent Memory Engine)."""
 
     def __init__(
         self,
         data_dir: str,
         config: dict | None = None,
     ) -> None:
-        self._impl = BaselineAssistant(data_dir=data_dir, config=config)
+        self._impl = IntelligentAssistant(data_dir=data_dir, config=config)
 
     def start_session(
         self,

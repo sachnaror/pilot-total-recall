@@ -42,20 +42,33 @@ def test_all_seven_synthetic_scenarios_replay_cleanly_offline(tmp_path: Path) ->
 
 
 def test_runner_supports_assistant_mode_and_restart_persistence(tmp_path: Path) -> None:
+    from pilot.diagnostics import DiagnosticsService
+
     restart_scenario = SYNTHETIC_DIR / "synthetic_03_process_restart.jsonl"
+    state_dir = tmp_path / "restart_run"
     res = run_scenario(
         restart_scenario,
         mode="assistant",
         config={"model": "fake-model", "provider": "fake"},
-        data_dir=tmp_path / "restart_run",
+        data_dir=state_dir,
     )
     assert res.errors == 0
     assert res.restarts == 1
     assert res.probes == 1
-    # FakeLLMProvider reports how many prior context messages were supplied on the probe turn:
-    # 2 prior messages (user + assistant from s01) must survive the restart.
-    probe_reply = res.probe_results[0]["reply"]
-    assert "with 2 prior context messages" in probe_reply
+    assert res.token_violations == 0
+
+    # Verify intelligent memory survived the restart and was retrieved on the s02 probe
+    diag_svc = DiagnosticsService(state_dir)
+    try:
+        diags = diag_svc.list_turn_diagnostics(user_id="u1", session_id="s02")
+        assert len(diags) == 1
+        probe_diag = diags[0]
+        assert any("Cobalt Energy" in a["canonical_name"] for a in probe_diag.resolved_accounts)
+        retrieved_blob = " ".join(m["value_text"] for m in probe_diag.retrieved_memories)
+        assert "Elena Morales" in retrieved_blob
+        assert "CSV" in retrieved_blob
+    finally:
+        diag_svc.close()
 
 
 def test_runner_preserves_state_when_end_session_missing(tmp_path: Path) -> None:
