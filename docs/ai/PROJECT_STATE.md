@@ -3,59 +3,49 @@
 - **Last Updated**: 2026-12-05
 - **Canonical Repository Path**: `/Users/homesachin/Desktop/zoneone/pilot-total-recall`
 - **Git Branch / Remote**: `master` (`https://github.com/sachnaror/pilot-total-recall.git`)
-- **Active Milestone**: **Phase 2 Complete — Ready for Phase 3 (Evaluation & Submission)**
+- **Active Milestone**: **Phase 3 Engineering Complete — Pending External Dependencies (`GEMINI_API_KEY`, Official Samples, Midday Update)**
 
 ---
 
 ## 1. Verified Completed Features
 
-### Phase 1 (Frozen Baseline — Preserved Unchanged)
-- Exact external interface contract (`pilot/assistant.py`), `PilotConfig` (`gemini-3.8-flash` default, hard `<= 8,000` input token cap), `SQLiteStorage` (WAL + FKs + user isolation + caller-`ts` ordering), `LLMProvider` (`GeminiProvider` + `FakeLLMProvider`), `TokenManager`, `MetricsRecorder`, frozen `BaselineAssistant` (`pilot/baseline.py`), JSONL replay engine (`evaluation/runner.py`), and 7 synthetic foundation scenarios.
-
-### Phase 2 (Intelligent Memory Engine & Optional Streamlit UI — Verified `2026-12-05`)
-- **Idempotent SQLite Migrations & FTS5** ([`pilot/memory_store.py`](../../pilot/memory_store.py)): Added `schema_migrations`, `accounts` (composite `(user_id, account_id)` PK), `account_aliases`, `entities`, `memories`, `memory_sources`, `memory_relationships`, `extraction_status`, `turn_diagnostics`, `memories_fts`, and user-message-only `messages_fts` (with stopword filtering and Phase 1 backfill).
-- **Structured Memory Extraction** ([`pilot/memory_extractor.py`](../../pilot/memory_extractor.py)): Strict Pydantic schema validation (`ExtractionPayload`), skips pure questions/imperatives/hypotheticals, never extracts assistant replies, separately meters `CallType.MEMORY_HELPER`, splits multi-account messages, distinguishes `observed_at` vs explicit `effective_at`, and supports bounded idempotent recovery across restarts.
-- **Account & Entity Resolution** ([`pilot/entity_resolver.py`](../../pilot/entity_resolver.py)): User-scoped matching across explicit accounts, aliases, contacts (supporting identical names across different accounts), roles (`CFO`, `CTO`, etc.), single-account session anaphora, account switching, multi-account comparisons, and explicit `AmbiguousReference` reporting instead of guessing.
-- **Memory Updates & Conflict Resolution** ([`pilot/conflict_resolver.py`](../../pilot/conflict_resolver.py)): Fingerprint-based duplicate corroboration (`memory_sources`), non-destructive supersession (`status='superseded'` + `supersedes_memory_id`) preserving historical recall, temporary one-off protection (`is_temporary=True`, `status='historical'`), uncertainty isolation (`status='uncertain'`), and out-of-order timestamp safety.
-- **Account-Aware Retrieval & Ranking** ([`pilot/retriever.py`](../../pilot/retriever.py)): Strict user + account filtering, multi-signal explainable scoring (`selection_reasons`), historical-query supersession boost, mild recency tie-breaker (never expiring durable preferences), and safe account-aware `messages_fts` fallback rejecting other-account messages.
-- **Dynamic Grounded Context & Token Guard** ([`pilot/context_builder.py`](../../pilot/context_builder.py), [`pilot/intelligent.py`](../../pilot/intelligent.py), [`pilot/assistant.py`](../../pilot/assistant.py)): Priority-ordered allocation (P1 mandatory -> P2 durable -> P3 episodic -> P4 active-session turns -> P5 fallback excerpts) under the strict 8,000-token ceiling, `<RETRIEVED_MEMORY_DATA>` prompt-injection delimiters, and `Assistant` wired to `IntelligentAssistant`.
-- **Read-Only Diagnostics & 5-Page Streamlit UI** ([`pilot/diagnostics.py`](../../pilot/diagnostics.py), [`app.py`](../../app.py), `ui/`, [`requirements-ui.txt`](../../requirements-ui.txt)): Chat Playground (separate `/intelligent` & `/baseline` state dirs, Process Restart simulator, 5 one-click `[SYNTHETIC]` demos), Read-Only Memory Explorer, Context Inspector, Usage & Costs (separating live API vs fake runs), and Evaluation Lab.
-- **Phase 2 Weakness Scenarios**: Added `scenarios/synthetic/phase2_01_ambiguous_entities.jsonl` and `scenarios/synthetic/phase2_02_preference_changes_and_temp.jsonl` (clearly labelled synthetic).
-
----
-
-## 2. Pending / Planned Features (Phase 3)
-
-- Automated **LLM-as-a-Judge** (`call_type="judge"`).
-- Execution on the **3 official assessment samples** (`sample_01_preferences.jsonl`, `sample_02_long_day.jsonl`, `sample_03_unknowns.jsonl` — pending external supply).
-- At least 5 custom evaluation scenarios + 2 architecture-weakness scenarios.
-- **Midday product requirement update** implementation & regression scenario (pending external supply; never invent).
-- Comparative benchmark report (`BaselineAssistant` vs `IntelligentAssistant`: accuracy, reply tokens, helper tokens, cost, median latency) and Evaluation Lab dashboard integration.
-- Final submission review of `README.md` and `DECISIONS.md` (`<= 3` pages).
+- **Phase 1 (Frozen Baseline)**: `pilot/baseline.py` untouched since commit `a767ffc`; exact `pilot/assistant.py` contract preserved.
+- **Phase 2 (Intelligent Memory Engine & Optional Streamlit UI)**: Idempotent SQLite + FTS5 migrations, structured extraction + bounded recovery, user/account/entity/ambiguity resolution, non-destructive conflict resolution & temporal reasoning, account-aware retrieval + safe fallback, dynamic 8,000-token guard, read-only diagnostics, and 5-page **Pilot Total Recall** Streamlit UI.
+- **Pre-Phase 3 Hardening (Verified `2026-12-05`)**:
+  - Thread-safe `SQLiteStorage` + `MemoryStore` using `check_same_thread=False`, `isolation_level=None`, shared `threading.RLock()`, and explicit `BEGIN IMMEDIATE` transactions (`busy_timeout=10000`), verified under concurrent multi-thread and multi-connection WAL stress tests.
+  - Restored `enableCORS = true` and `enableXsrfProtection = true` on `127.0.0.1:8501` in `.streamlit/config.toml` and verified browser-exact HTTP + `_streamlit_xsrf` cookie + WebSocket rendering.
+  - Verified interactive user actions across all 5 Streamlit pages via `streamlit.testing.v1.AppTest`.
+- **Phase 3 (Evaluation, Judge & Reporting — Verified `2026-12-05`)**:
+  - **Automated LLM-as-a-Judge** ([`evaluation/judge.py`](../../evaluation/judge.py)): Strict Pydantic `JudgeVerdict` rubric, separate `CallType.JUDGE` metering, hard fail on `token_violation`, zero score fabrication on `FakeLLMProvider` runs (`skipped_fake_provider`).
+  - **Comparative Benchmark & Report Generator** ([`evaluation/benchmark.py`](../../evaluation/benchmark.py)): Isolated side-by-side `BaselineAssistant` vs. `Assistant` runner, reply/helper/judge token & cost breakdowns, latency comparison, failure analysis, JSON (`benchmark_results.json`) + Markdown (`BENCHMARK_REPORT.md`) reports.
+  - **13 Synthetic Scenarios** (`scenarios/synthetic/`): 7 foundation + 4 custom multi-turn + 2 architecture-weakness scenarios (`weakness_01_semantic_paraphrase_retrieval.jsonl`, `weakness_02_implicit_preference_drift.jsonl`), all clearly labelled synthetic.
+  - **Completed Evaluation Lab Dashboard** ([`ui/eval_page.py`](../../ui/eval_page.py)): Interactive comparative benchmark runner, saved-report loader, KPI cards, failure analysis, probe-by-probe side-by-side comparison, Markdown report preview, and single-scenario replay.
 
 ---
 
-## 3. Verification Status (`2026-12-05`)
+## 2. Verification Status (`2026-12-05`)
 
-- **Automated test suite**: `.venv/bin/pytest` -> **`49 passed, 1 skipped in 2.22s`** (`0 failed`, `0 warnings`), including `tests/test_streamlit_ui.py` (`streamlit.testing.v1.AppTest` across all 5 pages).
-- **Offline CLI replay (`--mode assistant --provider fake`)**: All 9 synthetic scenarios completed with `0` errors and `0` token violations; `synthetic_06_context_budget_exhaustion` reply input tokens dropped from `90,207` (baseline) to `52,654` (intelligent, `-41.6%`) while retaining the early Orion Freight preference.
-- **Live Streamlit server**: Started cleanly on `http://localhost:8502` (`streamlit==1.68.0`, `pandas==2.3.3`).
-- **Live Gemini API verification**: Pending (`GEMINI_API_KEY` not set in environment; `$0.00` spent across Phases 1 & 2).
-
----
-
-## 4. Known Issues, Limitations & Risks
-
-- **Live `gemini-3.8-flash` verification pending**: Real extraction JSON adherence and live Developer API `count_tokens` framing drift (`token_discrepancy` vs `128`-token margin) have not yet been measured against the live Gemini endpoint (`GEMINI_API_KEY` not exported).
-- **Offline heuristic extractor limits**: `FakeLLMProvider`'s built-in rule extractor covers standard B2B syntax for deterministic offline engineering tests, but does not measure real LLM comprehension quality.
-- **Lexical-first retrieval**: FTS5 + entity/account scoping excels on names, roles, preferences, and keywords, but purely paraphrased cross-concept queries without shared account/entity terms may benefit from optional account-scoped embeddings if Phase 3 reveals gaps.
-- **Browser screenshot capture blocked locally**: macOS blocked Chrome `DevToolsActivePort` (`EPERM`); Streamlit UI was verified via `AppTest` and live server boot instead.
-- **External inputs pending**: Official sample JSONL files and midday product requirement update not yet provided.
+- **Automated test suite**: `.venv/bin/pytest` -> **`55 passed, 1 skipped`** (`0 failed`, `0 warnings`).
+- **13-Scenario Offline Comparative Benchmark (`FakeLLMProvider`, unjudged)**:
+  - `55` turns / `17` probes per mode, `0` runtime errors, `0` token budget violations.
+  - Baseline reply input tokens: `105,172` (max turn `7,525 / 8,000`).
+  - Intelligent reply input tokens: `88,086` (max turn `4,909 / 8,000`, **`-16.2%`** overall; **`-41.6%`** on `synthetic_06_context_budget_exhaustion`).
+  - Intelligent memory helper calls: `40` (separately metered).
+  - Live LLM judge pass rate: `N/A (unjudged)` (not fabricated).
+  - Live paid API spend across Phases 1–3: `$0.00`.
 
 ---
 
-## 5. Next Three Priorities
+## 3. Outstanding External Dependencies (Not Fabricated)
 
-1. **Run bounded live `gemini-3.8-flash` smoke test** once `GEMINI_API_KEY` is exported (`PILOT_RUN_LIVE_TESTS=1 .venv/bin/pytest -m live`) and check live `token_discrepancy` and extraction JSON quality.
-2. **Start Phase 3 upon prompt**: Implement LLM-as-a-Judge, ingest official JSONL samples + midday product update when provided, and generate the comparative baseline vs. intelligent benchmark report.
-3. **Final submission polish**: Review `DECISIONS.md` page length (`<= 3` pages), verify `pip install -r requirements.txt` cleanly without UI packages, and perform final regression checks.
+1. **`GEMINI_API_KEY`**: Not set in environment and no `.env` file present -> live Gemini 3.8 Flash smoke test and live LLM-as-a-Judge comparative benchmark remain pending.
+2. **Official Assessment Samples**: `sample_01_preferences.jsonl`, `sample_02_long_day.jsonl`, and `sample_03_unknowns.jsonl` have not been supplied yet.
+3. **Midday Product Requirement Update**: Not yet supplied (not assumed or invented).
+
+---
+
+## 4. Next Three Priorities (Once External Inputs Arrive)
+
+1. Export `GEMINI_API_KEY` and run bounded live smoke test (`PILOT_RUN_LIVE_TESTS=1 .venv/bin/pytest -m live`) to verify live `gemini-3.8-flash` extraction JSON adherence and real `token_discrepancy`.
+2. Run live judged comparative benchmark (`python -m evaluation.benchmark --scenario-dir <scenarios> --provider gemini --model gemini-3.8-flash --judge-model gemini-3.8-flash --usage-ledger results/dev_usage_ledger.jsonl`) across the official samples + custom/weakness scenarios.
+3. Implement the midday product requirement update + dedicated regression test/scenario once supplied, then finalize submission review.

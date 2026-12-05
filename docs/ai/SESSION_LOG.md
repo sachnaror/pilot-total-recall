@@ -57,3 +57,26 @@ Chronological, evidence-based record of significant development sessions.
 - **Next-Session Handoff**:
   - Proceed into Phase 3 from `docs/ai/PROJECT_STATE.md`. Preserve both `BaselineAssistant` and `IntelligentAssistant` for side-by-side judged benchmarking.
 
+---
+
+## Session 3 — 2026-12-05 (Gemini / Antigravity)
+
+- **Objective**: Complete pre-Phase 3 hardening (SQLite thread-safety/concurrency, Streamlit CORS/XSRF restoration on `127.0.0.1:8501`, interactive 5-page UI verification, API key check) and implement Phase 3 (LLM-as-a-Judge, custom & weakness synthetic scenarios, comparative baseline vs. intelligent benchmarking, automated Markdown reporting, and Evaluation Lab dashboard).
+- **Work Completed (Verified)**:
+  - Hardened `pilot/storage.py` and `pilot/memory_store.py` with `check_same_thread=False`, `isolation_level=None`, shared `threading.RLock()`, and explicit `BEGIN IMMEDIATE` transactions (`busy_timeout=10000`).
+  - Restored `enableCORS = true` and `enableXsrfProtection = true` in `.streamlit/config.toml` on `127.0.0.1:8501` and verified browser-exact HTTP + XSRF cookie + WebSocket rendering.
+  - Implemented `evaluation/judge.py` (`LLMJudge`, `JudgeVerdict`, `CallType.JUDGE` accounting, hard fail on budget violations, non-fabrication on `FakeLLMProvider`).
+  - Added 4 custom/weakness synthetic scenarios (`custom_01`, `custom_02`, `weakness_01`, `weakness_02` — 13 synthetic scenarios total).
+  - Implemented `evaluation/benchmark.py` (isolated side-by-side Baseline vs. Intelligent runner, helper/judge cost accounting, failure analysis, JSON + Markdown report generator).
+  - Completed Evaluation Lab comparative dashboard in `ui/eval_page.py`.
+  - Added concurrent WAL/thread tests (`test_storage.py`), interactive 5-page UI tests (`test_streamlit_ui.py`), and judge/benchmark tests (`test_judge_and_benchmark.py`).
+- **Tests & Benchmark Results**:
+  - `.venv/bin/pytest`: **`55 passed, 1 skipped`** (0 failures, 0 warnings).
+  - 13-scenario offline comparative benchmark (`FakeLLMProvider`, unjudged): `0` errors, `0` token violations, `-16.2%` overall reply input tokens (`105,172` -> `88,086`, `-41.6%` on `synthetic_06`), `40` memory helper calls accounted separately.
+  - `GEMINI_API_KEY`: Not set in environment and no `.env` file found; `$0.00` live API spend so far.
+- **Outstanding External Dependencies**:
+  - `GEMINI_API_KEY` for live smoke test and live LLM-as-a-Judge benchmark.
+  - Official assessment sample JSONL files (`sample_01..03*.jsonl`).
+  - Midday product requirement update.
+
+

@@ -81,4 +81,13 @@ SQLite runs with `PRAGMA foreign_keys = ON`, `PRAGMA journal_mode = WAL`, `PRAGM
 
 ## 6. Optional Local Web Interface (`app.py`, `ui/`)
 
-Installed separately via `requirements-ui.txt` so `requirements.txt` stays minimal for the external harness. Consumes `Assistant`, `BaselineAssistant`, and `DiagnosticsService` directly with separate `/intelligent` and `/baseline` state directories across 5 pages: Chat Playground, Read-Only Memory Explorer, Context Inspector, Usage & Costs (separating live vs fake runs), and Evaluation Lab.
+Installed separately via `requirements-ui.txt` so `requirements.txt` stays minimal for the external harness. Configured via `.streamlit/config.toml` to bind strictly to `127.0.0.1:8501` with `enableCORS = true` and `enableXsrfProtection = true`. Consumes `Assistant`, `BaselineAssistant`, `DiagnosticsService`, and `evaluation.benchmark` directly with separate `/intelligent` and `/baseline` state directories across 5 pages: Chat Playground, Read-Only Memory Explorer, Context Inspector, Usage & Costs (separating live vs fake runs), and Evaluation Lab (side-by-side comparative benchmarking + single-scenario replay).
+
+## 7. Concurrency & SQLite Transaction Safety
+
+`SQLiteStorage` uses `check_same_thread=False`, `isolation_level=None`, `PRAGMA journal_mode = WAL`, `PRAGMA busy_timeout = 10000`, a per-instance `threading.RLock()` shared with `MemoryStore`, and explicit `BEGIN IMMEDIATE` transactions (`storage.transaction()`). This guarantees thread-safe reuse across Streamlit `ScriptRunner` threads and race-free concurrent multi-connection writes to the same `<data_dir>/pilot.db`.
+
+## 8. Phase 3 Evaluation, LLM-as-a-Judge & Reporting (`evaluation/`)
+
+- **`evaluation/judge.py`**: Evaluates probe replies against `expect` (`should` / `should_not`) using strict Pydantic `JudgeVerdict` JSON output (`passed`, `score`, `factual_accuracy`, `preference_adherence`, `hallucination_free`, `isolation_preserved`, `reasoning`, `failure_modes`), records `CallType.JUDGE` usage/cost separately, enforces hard fail on any `token_violation`, and refuses to fabricate live scores on `FakeLLMProvider` runs (`skipped_fake_provider`).
+- **`evaluation/benchmark.py`**: Runs frozen `BaselineAssistant` and `Assistant` (`IntelligentAssistant`) side-by-side across isolated directories, extracts objective `ProbeEngineeringAudit` checks, aggregates reply/helper/judge tokens, USD costs, median latencies, pass rates, and failure analysis, and outputs both `benchmark_results.json` and `BENCHMARK_REPORT.md`.

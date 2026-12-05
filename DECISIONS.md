@@ -86,3 +86,19 @@
 - **Problem**: Reviewers need an interactive way to test restarts, inspect memories/provenance, audit context assembly, and track real vs fake costs without bloating the core assessment package.
 - **Decision**: Isolate Streamlit + Pandas in `requirements-ui.txt`, expose local read-only inspection via `pilot/diagnostics.py`, and invoke `Assistant`/`BaselineAssistant` directly from `app.py` + `ui/`.
 - **Reason**: Zero UI dependencies in `requirements.txt`; zero duplicated memory/retrieval logic; strict separation of simulated vs live API usage metrics.
+
+---
+
+## D9. Thread-Safe `BEGIN IMMEDIATE` SQLite Locking & Loopback CORS/XSRF Restoration
+
+- **Problem**: Streamlit executes reruns across multiple `ScriptRunner` threads (`sqlite3.ProgrammingError` with default `check_same_thread=True`), concurrent WAL writers can collide on `MAX(seq)+1`, and binding to IPv6 `:::8501` caused browser friction.
+- **Decision**: Configure `SQLiteStorage` with `check_same_thread=False`, `isolation_level=None`, a shared `threading.RLock()` (reused by `MemoryStore`), and explicit `BEGIN IMMEDIATE` transactions (`busy_timeout=10000`). Bind Streamlit explicitly to `127.0.0.1:8501` in `.streamlit/config.toml` while keeping both `enableCORS = true` and `enableXsrfProtection = true`.
+- **Trade-offs**: Serializes writes per local DB instance with negligible latency overhead (~sub-millisecond) while eliminating cross-thread crashes and `UNIQUE(user_id, seq)` races.
+
+---
+
+## D10. Structured LLM-as-a-Judge & Honest Non-Fabrication Evaluation Policy
+
+- **Problem**: Measuring baseline vs. intelligent improvements requires objective probe scoring, separate helper/judge cost accounting, and zero fabricated metrics when offline.
+- **Decision**: Implement `evaluation/judge.py` (`JudgeVerdict` Pydantic rubric + `CallType.JUDGE` metering + hard fail on token violations) and `evaluation/benchmark.py` (isolated side-by-side runner + JSON/Markdown report + failure analysis). Explicitly skip LLM scoring (`N/A`) on `FakeLLMProvider` runs.
+- **Measured Trade-off (13 synthetic scenarios offline)**: Intelligent Assistant increases tokens on trivial 2-turn chats due to grounding headers + helper calls, but cuts long-day (`synthetic_06`) reply input tokens by **41.6%** (`90,207` -> `52,654`, overall `-16.2%`) while retaining evicted preferences. Live `gemini-3.8-flash` judged quality & cost remain pending `GEMINI_API_KEY`.
