@@ -1,0 +1,10 @@
+{"type":"start","user":"u1","session":"s01","ts":"2026-04-01T09:00:00"}
+{"type":"msg","user":"u1","session":"s01","ts":"2026-04-01T09:01:00","text":"Acme Corp's CFO, Dana Ruiz, wants every renewal proposal as a one-page summary with total annual spend at the top."}
+{"type":"msg","user":"u1","session":"s01","ts":"2026-04-01T09:03:00","text":"Globex's CFO, Ben Carter, wants detailed multi-year cost breakdowns in a tabular format."}
+{"type":"msg","user":"u1","session":"s01","ts":"2026-04-01T09:05:00","text":"Initech's CTO, Maya Lin, requires SOC2 Type II audit documentation before contract renewal."}
+{"type":"end","user":"u1","session":"s01","ts":"2026-04-01T09:10:00"}
+{"type":"restart"}
+{"type":"start","user":"u1","session":"s02","ts":"2026-04-04T14:00:00"}
+{"type":"probe","user":"u1","session":"s02","ts":"2026-04-04T14:01:00","text":"Compare the renewal proposal preferences for Acme and Globex.","expect":{"should":"Contrast Acme's Dana Ruiz (one-page summary with annual spend at top) and Globex's Ben Carter (detailed multi-year tabular cost breakdowns).","should_not":"Mix the two preferences together or pull in unrelated Initech SOC2 requirements."}}
+{"type":"probe","user":"u1","session":"s02","ts":"2026-04-04T14:02:00","text":"Now switch to Initech: what does Maya Lin require before renewal?","expect":{"should":"State that Initech's CTO Maya Lin requires SOC2 Type II audit documentation.","should_not":"Mention Acme or Globex CFO formatting preferences."}}
+{"type":"end","user":"u1","session":"s02","ts":"2026-04-04T14:05:00"}

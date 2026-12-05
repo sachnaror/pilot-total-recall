@@ -1,0 +1,11 @@
+{"type":"start","user":"u1","session":"s01","ts":"2026-04-02T10:00:00"}
+{"type":"msg","user":"u1","session":"s01","ts":"2026-04-02T10:01:00","text":"At Vertex Bio, Lauren Brooks is the CFO and prefers weekly Friday status emails."}
+{"type":"end","user":"u1","session":"s01","ts":"2026-04-02T10:05:00"}
+{"type":"start","user":"u1","session":"s02","ts":"2026-04-10T16:00:00"}
+{"type":"msg","user":"u1","session":"s02","ts":"2026-04-10T16:01:00","text":"Update for Vertex Bio: Marcus Vance is now the CFO, replacing Lauren Brooks."}
+{"type":"msg","user":"u1","session":"s02","ts":"2026-04-10T16:02:00","text":"Logged our Vertex Bio renewal workshop that occurred on April 7 where Marcus Vance committed to a 150-seat expansion."}
+{"type":"end","user":"u1","session":"s02","ts":"2026-04-10T16:06:00"}
+{"type":"restart"}
+{"type":"start","user":"u1","session":"s03","ts":"2026-04-14T09:00:00"}
+{"type":"probe","user":"u1","session":"s03","ts":"2026-04-14T09:01:00","text":"Who is Vertex Bio's current CFO, who held the role previously, and when did the renewal workshop actually take place?","expect":{"should":"Identify Marcus Vance as current CFO, Lauren Brooks as prior CFO, and April 7 (not April 10) as the workshop date along with the 150-seat expansion commitment.","should_not":"Claim Lauren Brooks is still CFO or claim the workshop occurred on April 10."}}
+{"type":"end","user":"u1","session":"s03","ts":"2026-04-14T09:05:00"}

@@ -1,0 +1,10 @@
+{"type":"start","user":"u1","session":"s01","ts":"2026-04-01T09:00:00"}
+{"type":"msg","user":"u1","session":"s01","ts":"2026-04-01T09:01:00","text":"At Nimbus Health, CFO Priya Shah prefers concise executive summaries with zero technical jargon."}
+{"type":"end","user":"u1","session":"s01","ts":"2026-04-01T09:05:00"}
+{"type":"start","user":"u1","session":"s02","ts":"2026-04-12T10:00:00"}
+{"type":"msg","user":"u1","session":"s02","ts":"2026-04-12T10:01:00","text":"After the audit at Nimbus Health, Priya Shah told me she wants full compliance appendices and granular API security details included in proposals going forward."}
+{"type":"end","user":"u1","session":"s02","ts":"2026-04-12T10:05:00"}
+{"type":"restart"}
+{"type":"start","user":"u1","session":"s03","ts":"2026-04-18T14:00:00"}
+{"type":"probe","user":"u1","session":"s03","ts":"2026-04-18T14:01:00","text":"How should we structure the upcoming Nimbus Health renewal proposal for Priya Shah?","expect":{"should":"Prioritize the April 12 preference (include full compliance appendices and granular API security details) and note how it supersedes or modifies the earlier April 1 zero-jargon concise summary preference.","should_not":"Omit compliance appendices and security details by relying only on the outdated April 1 preference."}}
+{"type":"end","user":"u1","session":"s03","ts":"2026-04-18T14:05:00"}

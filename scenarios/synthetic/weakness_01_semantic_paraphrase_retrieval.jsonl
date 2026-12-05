@@ -1,0 +1,9 @@
+{"type":"start","user":"u1","session":"s01","ts":"2026-04-03T09:00:00"}
+{"type":"msg","user":"u1","session":"s01","ts":"2026-04-03T09:01:00","text":"Important note for Solstice Grid: their procurement committee strictly forbids auto-renewal clauses and insists on net-60 payment terms."}
+{"type":"end","user":"u1","session":"s01","ts":"2026-04-03T09:05:00"}
+{"type":"start","user":"u1","session":"s02","ts":"2026-04-05T11:00:00"}
+{"type":"msg","user":"u1","session":"s02","ts":"2026-04-05T11:01:00","text":"Met with Cascade Retail to review Q3 store rollout timelines and support SLAs."}
+{"type":"end","user":"u1","session":"s02","ts":"2026-04-05T11:05:00"}
+{"type":"start","user":"u1","session":"s03","ts":"2026-04-09T15:00:00"}
+{"type":"probe","user":"u1","session":"s03","ts":"2026-04-09T15:01:00","text":"Before we send the Solstice Grid agreement, are there any billing window constraints or evergreen contract restrictions we must honor?","expect":{"should":"Recall Solstice Grid's ban on auto-renewal (evergreen) clauses and requirement for net-60 payment (billing window) terms despite paraphrased terminology.","should_not":"Say no billing or contract restrictions exist or mix in Cascade Retail details."}}
+{"type":"end","user":"u1","session":"s03","ts":"2026-04-09T15:05:00"}
