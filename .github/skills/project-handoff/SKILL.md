@@ -36,7 +36,7 @@ Use this repeatable workflow after completing a meaningful development milestone
    - Append a concise, evidence-based entry to `docs/ai/SESSION_LOG.md` (date, agent, objective, completed work, changed files, issues resolved, test results, unresolved tasks, next-session handoff).
 
 7. **Synchronize agent-specific local memory**
-   - Update the active agent's local folder under `/Users/homesachin/Documents/<Agent>/pilot-total-recall/`:
+   - Update the active agent's local folder under `~/Documents/<Agent>/pilot-total-recall/` if configured:
      - `CONTEXT.md` (identity, architecture summary, status, decisions, doc links)
      - `SESSION_HANDOFF.md` (latest verified progress, blockers, next steps)
      - `HISTORY.md` (append chronological milestone without purging history)

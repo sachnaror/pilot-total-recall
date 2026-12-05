@@ -1,9 +1,9 @@
 # Project State — Pilot Total Recall (`pilot-total-recall`)
 
 - **Last Updated**: 2026-12-05
-- **Canonical Repository Path**: `/Users/homesachin/Desktop/zoneone/pilot-total-recall`
-- **Git Branch / Remote**: `master` (`https://github.com/sachnaror/pilot-total-recall.git`)
-- **Active Milestone**: **Phase 3 Engineering Complete — Pending External Dependencies (`GEMINI_API_KEY`, Official Samples, Midday Update)**
+- **Repository Identifier**: `pilot-total-recall`
+- **Git Branch**: `master`
+- **Active Milestone**: **Final Submission Readiness Audit Complete — Pending Valid `GEMINI_API_KEY`, Official Samples & Midday Update**
 
 ---
 
@@ -25,20 +25,25 @@
 
 ## 2. Verification Status (`2026-12-05`)
 
-- **Automated test suite**: `.venv/bin/pytest` -> **`55 passed, 1 skipped`** (`0 failed`, `0 warnings`).
-- **13-Scenario Offline Comparative Benchmark (`FakeLLMProvider`, unjudged)**:
-  - `55` turns / `17` probes per mode, `0` runtime errors, `0` token budget violations.
+- **Automated test suite**: `.venv/bin/pytest` -> **`56 passed, 1 skipped`** (`0` failed, `0` warnings).
+- **Fresh-clone verification (`git clone` -> Python 3.12.13 clean venv)**:
+  - Python 3.11 AST syntax audit: passed across all `46` Python files (`0` Python 3.12-only constructs). Note: `python3.11` binary was not installed locally, so runtime install was verified on Python 3.12.13 & 3.13.14.
+  - Core `requirements.txt` only (no Streamlit): `55 passed, 2 skipped in 2.80s`; `Assistant` + SQLite init verified.
+  - Full `requirements-ui.txt`: `56 passed, 1 skipped` (including interactive 5-page Streamlit `AppTest`), CLI scenario replay, and benchmark report generation all passed.
+- **Sanitized Tracked Report (`reports/phase3_offline_benchmark/BENCHMARK_REPORT.md`)**:
+  - `13` synthetic scenarios (`55` turns / `17` probes per mode), `0` runtime errors, `0` token violations, `0` local paths.
   - Baseline reply input tokens: `105,172` (max turn `7,525 / 8,000`).
   - Intelligent reply input tokens: `88,086` (max turn `4,909 / 8,000`, **`-16.2%`** overall; **`-41.6%`** on `synthetic_06_context_budget_exhaustion`).
   - Intelligent memory helper calls: `40` (separately metered).
-  - Live LLM judge pass rate: `N/A (unjudged)` (not fabricated).
-  - Live paid API spend across Phases 1–3: `$0.00`.
+  - Live LLM judge pass rate: `N/A (unjudged)` (not fabricated); paid Gemini API spend: `$0.00`.
+- **GitHub Security Audit (`2026-12-05`)**:
+  - `.env` gitignored; `.env.example` placeholder-only; `0` credential matches across all tracked files and full Git history; `0` hardcoded local `/Users/` paths in tracked repository files.
 
 ---
 
 ## 3. Outstanding External Dependencies (Not Fabricated)
 
-1. **`GEMINI_API_KEY`**: Not set in environment and no `.env` file present -> live Gemini 3.8 Flash smoke test and live LLM-as-a-Judge comparative benchmark remain pending.
+1. **Valid `GEMINI_API_KEY`**: Local `.env` exists and is gitignored, but `generativelanguage.googleapis.com` returned `400 INVALID_ARGUMENT (API_KEY_INVALID)` -> live `gemini-3.8-flash` smoke test, live `token_discrepancy` check, and live LLM-as-a-Judge comparative benchmark remain pending a valid Google AI Studio key.
 2. **Official Assessment Samples**: `sample_01_preferences.jsonl`, `sample_02_long_day.jsonl`, and `sample_03_unknowns.jsonl` have not been supplied yet.
 3. **Midday Product Requirement Update**: Not yet supplied (not assumed or invented).
 

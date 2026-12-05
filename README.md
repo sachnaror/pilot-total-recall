@@ -1,63 +1,158 @@
-# Pilot Total Recall (`pilot-total-recall`)
+# Pilot Total Recall
 
-A persistent, memory-augmented AI assistant for B2B account managers, built and verified across three engineering phases.
+A persistent, memory-augmented AI assistant for B2B account managers, engineered for reliable cross-session recall, strict user and account isolation, temporal conflict resolution, hard 8,000-token budget compliance, and reproducible evaluation.
 
-**Current Status: Phase 3 Engineering Complete (Pending Live `GEMINI_API_KEY`, Official Samples & Midday Update)**
-
-- **Phase 1 (Complete — Frozen Baseline)**: Repository foundation, configurable `gemini-3.8-flash` (`google-genai`), thread-safe SQLite WAL persistence with strict user isolation, hard 8,000-token preflight guard, frozen cross-session `BaselineAssistant`, JSONL replay engine, and usage/cost/latency instrumentation.
-- **Phase 2 (Complete — Intelligent Memory Engine & UI)**: `IntelligentAssistant` wired behind the exact `Assistant` contract (`pilot/assistant.py`) — idempotent SQLite migrations + FTS5, structured extraction (`memory_helper` + bounded idempotent recovery), user-scoped account/entity/ambiguity resolution, non-destructive conflict resolution & temporal reasoning, account-aware multi-signal retrieval + safe fallback, dynamic priority context construction (`<= 8,000` tokens), read-only diagnostics, and optional 5-page **Pilot Total Recall** Streamlit UI (loopback `127.0.0.1:8501` with CORS & XSRF enabled).
-- **Phase 3 (Complete — Judge, Benchmarking & Reporting)**: Structured LLM-as-a-Judge (`evaluation/judge.py`, `CallType.JUDGE` metering, strict non-fabrication policy), comparative `BaselineAssistant` vs. `IntelligentAssistant` benchmarking & Markdown report generator (`evaluation/benchmark.py`), 13 synthetic scenarios (including custom and architecture-weakness scenarios), and completed Evaluation Lab dashboard (`ui/eval_page.py`).
+> **Quick Reviewer Walkthrough**: See [`DEMO.md`](DEMO.md) for a guided 5-to-10-minute demonstration.
 
 ---
 
-## Quick Start
+## 1. Business Problem & Proposed Solution
 
-### 1. Core Assessment Installation (Python 3.11+, No UI Dependencies Required)
+### The Problem
+Account managers at B2B services companies manage 5–15 client accounts across weeks and months of short chat sessions. Conventional conversation-history chatbots break down as usage scales:
+1. Customer preferences are forgotten across sessions.
+2. Contacts, roles, and relationships must be repeatedly re-explained.
+3. Passing full historical transcripts inflates context tokens, latency, and cost.
+4. Older facts are evicted once long working days exceed context limits.
+5. Details from different client accounts get mixed together.
+6. Models confidently hallucinate unrecorded dates, contacts, or commitments.
+
+### The Solution
+**Pilot Total Recall** replaces raw cross-session transcript dumping with a local, SQLite + FTS5-backed intelligent memory engine (`IntelligentAssistant`) behind the exact mandatory `Assistant` contract (`pilot/assistant.py`), while preserving a frozen cross-session conversation-history baseline (`BaselineAssistant` in `pilot/baseline.py`) for fair A/B benchmarking.
+
+---
+
+## 2. Architecture & Technology Stack
+
+```mermaid
+flowchart TD
+    Caller["Harness / CLI / Streamlit UI"] --> Assistant["pilot.assistant.Assistant (External Contract)"]
+    Assistant --> Intel["pilot.intelligent.IntelligentAssistant"]
+    Intel --> DB["SQLite WAL + FTS5 (pilot.storage + pilot.memory_store)"]
+    Intel --> Ext["pilot.memory_extractor.MemoryExtractor (memory_helper)"]
+    Ext --> Conf["pilot.conflict_resolver.ConflictResolver"]
+    Conf --> DB
+    Intel --> Res["pilot.entity_resolver.EntityResolver (Account / Entity / Ambiguity)"]
+    Res --> DB
+    Intel --> Ret["pilot.retriever.MemoryRetriever (FTS5 + Multi-Signal Ranking)"]
+    Ret --> DB
+    Intel --> Ctx["pilot.context_builder.ContextBuilder (Dynamic Priority Budget)"]
+    Ctx --> Tok["pilot.token_manager.TokenManager (Hard 8,000-Token Guard)"]
+    Intel --> LLM["pilot.llm_provider.LLMProvider (GeminiProvider / FakeLLMProvider)"]
+    Ext --> LLM
+    Tok --> LLM
+    Intel --> Met["pilot.metrics.MetricsRecorder (reply / helper / token_count / judge)"]
+    Met --> DB
+    UI["Optional Streamlit UI (app.py, ui/)"] --> Diag["pilot.diagnostics.DiagnosticsService (Read-Only)"]
+    Diag --> DB
+```
+
+### Technology Stack
+- **Python**: 3.11+ (verified statically against Python 3.11 AST and end-to-end on clean Python 3.12 & 3.13 virtual environments)
+- **Persistence & Search**: Local SQLite (`WAL` mode, foreign keys ON, `RLock` + `BEGIN IMMEDIATE` transactions, built-in `FTS5`) behind replaceable `StorageRepository` — zero external hosted databases
+- **LLM Integration**: Official `google-genai` Python SDK (default `gemini-3.8-flash`, configurable `api_key_env`) behind `LLMProvider`, plus deterministic `FakeLLMProvider` for offline testing
+- **Validation & Testing**: Pydantic v2, Pytest, structured JSON logging
+- **Optional Local Demo UI**: Streamlit + Pandas isolated in `requirements-ui.txt` (core `requirements.txt` has zero UI dependencies)
+
+---
+
+## 3. Repository Structure
+
+```text
+pilot-total-recall/
+├── app.py                           # Optional Pilot Total Recall Streamlit UI entrypoint
+├── .streamlit/config.toml           # Loopback-only 127.0.0.1:8501 config (CORS & XSRF ON)
+├── ui/                              # 5-page Streamlit UI modules (no duplicated memory logic)
+│   ├── state.py
+│   ├── chat_page.py                 # Page A: Chat Playground
+│   ├── memory_page.py               # Page B: Read-Only Memory Explorer
+│   ├── inspector_page.py            # Page C: Context Inspector
+│   ├── usage_page.py                # Page D: Usage & Costs
+│   └── eval_page.py                 # Page E: Evaluation Lab
+├── pilot/
+│   ├── assistant.py                 # Exact external contract (Reply, Assistant)
+│   ├── baseline.py                  # Frozen Phase 1 cross-session baseline
+│   ├── intelligent.py               # Phase 2 IntelligentAssistant pipeline
+│   ├── storage.py                   # Thread-safe SQLiteStorage + StorageRepository protocol
+│   ├── memory_store.py              # Idempotent Phase 2 schema migrations + FTS5 tables
+│   ├── memory_extractor.py          # Structured JSON memory extraction + recovery
+│   ├── entity_resolver.py           # User-scoped account/entity/role/ambiguity resolver
+│   ├── conflict_resolver.py         # Deduplication, supersession, temporary/uncertain rules
+│   ├── retriever.py                 # Account-aware FTS5 + multi-signal ranking + fallback
+│   ├── context_builder.py           # Baseline & dynamic priority-ordered context builders
+│   ├── token_manager.py             # Hard 8,000-token preflight guard & discrepancy check
+│   ├── llm_provider.py              # LLMProvider protocol, GeminiProvider, FakeLLMProvider
+│   ├── metrics.py                   # Structured JSON logging, cost estimation, dev ledger
+│   ├── diagnostics.py               # Read-only diagnostics service for UI & auditing
+│   ├── config.py                    # Validated PilotConfig & dated pricing table
+│   └── prompts.py                   # Baseline, intelligent grounded, and extraction prompts
+├── evaluation/
+│   ├── runner.py                    # JSONL scenario replay engine & CLI
+│   ├── judge.py                     # Automated LLM-as-a-Judge (CallType.JUDGE)
+│   └── benchmark.py                 # Side-by-side Baseline vs. Intelligent benchmark & reports
+├── scenarios/synthetic/             # 13 clearly labelled synthetic scenarios (NOT official)
+├── reports/phase3_offline_benchmark/# Sanitized, reproducible offline comparative report
+├── tests/                           # 56 offline unit/integration/UI tests + 1 live smoke test
+├── docs/ARCHITECTURE.md             # Detailed system design & SQLite schema
+├── DECISIONS.md                     # Architectural decision log (<= 3 pages)
+├── DEMO.md                          # 5-to-10-minute reviewer demonstration walkthrough
+├── requirements.txt                 # Core assessment dependencies (no UI packages)
+├── requirements-ui.txt              # Optional Streamlit UI dependencies
+├── pytest.ini
+└── .env.example                     # Placeholder-only environment template
+```
+
+---
+
+## 4. Installation & Configuration
+
+### Step 1: Clone and Create a Clean Virtual Environment (Python 3.11+)
 
 ```bash
+git clone <repository-url>
+cd pilot-total-recall
 python3 -m venv .venv
 source .venv/bin/activate
+```
+
+### Step 2: Install Core Assessment Dependencies
+
+```bash
 pip install -r requirements.txt
 ```
 
-### 2. Optional Local Web Interface (`Pilot Total Recall`)
+### Step 3: (Optional) Install Local Browser UI Dependencies
 
 ```bash
-.venv/bin/pip install -r requirements-ui.txt
-.venv/bin/streamlit run app.py
+pip install -r requirements-ui.txt
 ```
 
-Open **`http://127.0.0.1:8501`** (configured via `.streamlit/config.toml` on IPv4 loopback with `enableCORS = true` and `enableXsrfProtection = true`).
+### Step 4: Configure Gemini API Key (Optional for Offline Tests)
 
-Pages (backed directly by `Assistant`, `BaselineAssistant`, `DiagnosticsService`, and `evaluation.benchmark` with separate `/intelligent` and `/baseline` state directories):
-1. **Chat Playground** — User/session controls, simulated business date/time, Intelligent vs. Baseline toggle, Process Restart simulator, 5 `[SYNTHETIC]` demos, per-turn token/latency/cost/retrieval telemetry.
-2. **Memory Explorer (Read-Only)** — Filter by user, account, contact/entity, category, status (`active`, `superseded`, `historical`, `uncertain`), date range, and FTS5 keywords with source provenance and supersession chains.
-3. **Context Inspector** — Resolved accounts/entities, ambiguities, retrieved memories + scores + selection reasons, fallback excerpts, token budget bar (`<= 8,000`), trimming decisions, and assembled model request.
-4. **Usage & Costs** — Real SQLite telemetry strictly separating **Real / Live API** runs from **Simulated / Fake Provider** runs.
-5. **Evaluation Lab** — Side-by-side **Baseline vs. Intelligent Comparative Benchmark** (with pass rates when live-judged, reply/helper/judge costs, token deltas, latency, failure analysis, and Markdown report preview) plus single-scenario replay.
-
-### 3. Configure Gemini Credentials (Required Only for Live API Runs)
+Copy `.env.example` to `.env` (`.env` is gitignored — **never commit `.env` or real API keys**):
 
 ```bash
 cp .env.example .env
-export GEMINI_API_KEY="<REDACTED>"
-export PILOT_MODEL="gemini-3.8-flash"
+# Edit .env with your Google AI Studio GEMINI_API_KEY, then export in your shell:
+set -a && source .env && set +a
 ```
-
-Never commit `.env` or API keys.
 
 ---
 
-## External Interface Contract (`pilot/assistant.py`)
+## 5. External Python Interface (`pilot/assistant.py`)
 
 ```python
 from datetime import datetime
 from pilot.assistant import Assistant, Reply
 
 assistant = Assistant(
-    data_dir="./state_dir",
-    config={"model": "gemini-3.8-flash", "api_key_env": "GEMINI_API_KEY"},
+    data_dir="./pilot_state",
+    config={
+        "model": "gemini-3.8-flash",
+        "api_key_env": "GEMINI_API_KEY",
+    },
 )
+
 assistant.start_session("u1", "s01", datetime.fromisoformat("2026-03-02T09:10:00"))
 reply: Reply = assistant.chat(
     "u1",
@@ -68,59 +163,136 @@ reply: Reply = assistant.chat(
 assistant.end_session("u1", "s01", datetime.fromisoformat("2026-03-02T09:14:00"))
 ```
 
-`BaselineAssistant` (`pilot/baseline.py`) remains frozen and independently importable.
+- All persistent state resides under `data_dir` (`pilot.db`).
+- Recreating `Assistant(data_dir=...)` after a restart preserves all conversations and memories—even if `end_session()` was never called.
+- All business time derives exclusively from `ts: datetime` (monotonic clocks are used solely for latency).
+- `BaselineAssistant` (`pilot/baseline.py`) remains frozen and independently importable.
 
 ---
 
-## Running Tests & Comparative Benchmarks
-
-### Full Offline Test Suite (55 Offline Tests, Zero API Cost)
+## 6. Launching the Local Browser Application
 
 ```bash
+.venv/bin/streamlit run app.py
+```
+
+Open **`http://127.0.0.1:8501`** (bound strictly to IPv4 loopback with `enableCORS = true` and `enableXsrfProtection = true`).
+
+### The Five Pages
+1. **Chat Playground**: Select/create a local test user, start/select/end sessions, set simulated business date & time, switch between **Intelligent Assistant** and **Frozen Baseline** (separate SQLite directories), simulate process restarts, run 5 one-click `[SYNTHETIC]` demos, and view per-turn tokens, latency, cost, and retrieved memory count.
+2. **Memory Explorer (Read-Only)**: Filter persisted memories by user, account, contact/entity, category (`preference`, `semantic`, `episodic`, `entity_relation`), status (`active`, `superseded`, `historical`, `uncertain`), date range, and FTS5 keyword search with source provenance and supersession chains.
+3. **Context Inspector**: Inspect any recorded turn's resolved accounts/entities, detected ambiguities, retrieved memories with scores and selection reasons, original user excerpts, token budget utilization (`<= 8,000`), trimming decisions, and assembled model request.
+4. **Usage & Costs**: Displays real SQLite telemetry (`llm_usage`) broken down by `reply`, `memory_helper`, `token_count`, and `judge`, strictly separating **Live API** runs from **Simulated / Fake Provider** runs.
+5. **Evaluation Lab**: Run side-by-side **Baseline vs. Intelligent Comparative Benchmarks** (or load saved reports from `reports/` and `results/`), inspect failure analysis and probe-by-probe comparisons, or replay individual `.jsonl` scenarios.
+
+---
+
+## 7. Running Tests, Scenarios & Benchmarks
+
+### Automated Tests
+
+```bash
+# Offline automated test suite (56 tests with UI installed; 55 core tests without UI; $0.00 cost)
 .venv/bin/pytest
+
+# Optional live Gemini 3.8 Flash smoke test (requires valid GEMINI_API_KEY)
+PILOT_RUN_LIVE_TESTS=1 .venv/bin/pytest -m live
 ```
 
-### Optional Live Gemini 3.8 Flash Smoke Test
+### Single Scenario Replay
 
 ```bash
-PILOT_RUN_LIVE_TESTS=1 GEMINI_API_KEY="<REDACTED>" .venv/bin/pytest -m live
+# Intelligent Assistant (offline fake provider)
+.venv/bin/python -m evaluation.runner \
+  --scenario scenarios/synthetic/synthetic_02_cross_session_history.jsonl \
+  --mode assistant \
+  --provider fake \
+  --model fake-model \
+  --output results/single_trace.json
+
+# Frozen Baseline (live Gemini 3.8 Flash)
+.venv/bin/python -m evaluation.runner \
+  --scenario scenarios/synthetic/synthetic_02_cross_session_history.jsonl \
+  --mode baseline \
+  --provider gemini \
+  --model gemini-3.8-flash \
+  --usage-ledger results/dev_usage_ledger.jsonl \
+  --output results/single_live_trace.json
 ```
 
-### Comparative Benchmark (Frozen Baseline vs. Intelligent Assistant)
+### Baseline vs. Intelligent Comparative Evaluation & Report Generation
 
 ```bash
-# Offline engineering verification across all 13 synthetic scenarios (unjudged, $0.00 cost)
+# Offline comparative benchmark across all 13 synthetic scenarios (engineering invariants, $0.00)
 .venv/bin/python -m evaluation.benchmark \
   --scenario-dir scenarios/synthetic \
   --provider fake \
   --model fake-model \
-  --output-dir results/phase3_offline_benchmark
+  --output-dir results/offline_benchmark
 
-# Live Gemini 3.8 Flash judged benchmark (requires GEMINI_API_KEY)
-GEMINI_API_KEY="<REDACTED>" .venv/bin/python -m evaluation.benchmark \
+# Live Gemini 3.8 Flash judged comparative benchmark with spending safeguard
+.venv/bin/python -m evaluation.benchmark \
   --scenario-dir scenarios/synthetic \
   --provider gemini \
   --model gemini-3.8-flash \
   --judge-model gemini-3.8-flash \
+  --max-cost-usd 2.00 \
   --usage-ledger results/dev_usage_ledger.jsonl \
-  --output-dir results/phase3_live_benchmark
+  --output-dir results/live_benchmark
 ```
 
-Outputs `benchmark_results.json`, per-scenario traces, and `BENCHMARK_REPORT.md` in `--output-dir`.
+Generates `benchmark_results.json`, per-scenario traces, and `BENCHMARK_REPORT.md` inside `--output-dir`.
 
 ---
 
-## Outstanding External Dependencies Before Final Submission
+## 8. How Memory, Retrieval & the 8,000-Token Guard Work
 
-1. **`GEMINI_API_KEY`**: Not currently set in the local environment (`$0.00` spent so far). Export a valid key to run the live smoke test and live LLM-as-a-Judge comparative benchmark.
-2. **Official Assessment Samples**: `sample_01_preferences.jsonl`, `sample_02_long_day.jsonl`, and `sample_03_unknowns.jsonl` have not been supplied yet (none are fabricated).
-3. **Midday Product Requirement Update**: Not yet supplied (not invented or assumed); ready to integrate with a dedicated regression scenario once provided.
+- **Persistence & Durability**: Every incoming user message commits to SQLite (`BEGIN IMMEDIATE` under `WAL` mode) and indexes into user-only `messages_fts` *before* any external LLM call. Assistant replies are never extracted as facts and never indexed in `messages_fts`.
+- **Memory Extraction & Recovery**: Pure questions, imperative requests, and hypotheticals are skipped. Declarative messages invoke `MemoryExtractor` (`CallType.MEMORY_HELPER`, validated with strict Pydantic schemas). Failed extractions are marked `extraction_status='failed'` and recovered idempotently across restarts (`attempts < 2`, capped per turn) using deterministic memory fingerprints and `memory_sources`.
+- **Conflict Resolution & Temporal Reasoning**: Confirmed updates to preferences or role holders mark prior active records `status='superseded'` with `supersedes_memory_id` while preserving them for historical queries. Temporary one-off instructions (`is_temporary=True`) and uncertain statements (`status='uncertain'`) never overwrite confirmed active preferences. Explicit event dates (`effective_at`) are kept separate from report timestamps (`observed_at`).
+- **Account & Entity Resolution**: User isolation (`WHERE user_id = ?`) and composite `(user_id, account_id)` foreign keys are enforced at the database layer. Identical contact names across accounts (e.g., `Alex Chen` at Acme vs. Globex) or multi-account anaphora (`that client`) trigger explicit ambiguity flags rather than guessing.
+- **Account-Aware Retrieval**: Filters strictly to resolved account(s), ranks via configurable weights (account/entity match, FTS5 BM25 with stopword filtering, memory type, active/superseded status with historical-query boost, mild recency tie-break), and uses safe account-scoped `messages_fts` fallback that rejects other-account messages.
+- **Hard 8,000-Token Budget Enforcement**: `TokenManager` counts `system_prompt` (including `<RETRIEVED_MEMORY_DATA>`) + messages via exact `provider.count_tokens()` with a `128`-token default safety margin (accounting for `google-genai` Developer API `count_tokens` system-prompt prepending). Mandatory inputs exceeding budget return a deterministic zero-token refusal without truncating the user message or calling `generate()`. Lower-priority layers trim in order: fallback excerpts (P5) -> oldest active-session history (P4) -> episodic memories (P3) -> durable memories (P2).
+
+### Sample Demonstration Conversations
+- **Cross-session preference**: Session `s01` (`2026-03-02`): *"Acme's CFO, Dana Ruiz, wants every proposal as a one-page summary."* -> Session `s02` (`2026-03-05`): *"Outline the renewal proposal for Acme's CFO."* -> Retrieves `Acme`, `Dana Ruiz`, and one-page formatting preference.
+- **Preference update & history**: Session `s03` (`2026-03-15`): *"Update for Acme: Dana Ruiz now prefers a two-page executive brief."* -> Present-day queries prioritize the two-page brief; historical queries (*"What did Dana Ruiz originally prefer on March 2?"*) retrieve both the superseded March 2 record and March 15 update.
+- **Unknown fact**: *"When did the Globex pilot start?"* -> Retrieves zero unrelated accounts and instructs the model to state clearly that no start date is recorded.
 
 ---
 
-## Documentation
+## 9. Verified Evaluation Results & API Expenditure
 
-- [Architecture Overview](docs/ARCHITECTURE.md)
-- [Engineering Decision Log (`<= 3` pages)](DECISIONS.md)
-- [Synthetic Scenarios Guide (13 Scenarios)](scenarios/synthetic/README.md)
-- [Shared Agent Project State](docs/ai/PROJECT_STATE.md)
+A sanitized, reproducible offline comparative report across all **13 synthetic scenarios** is committed at [`reports/phase3_offline_benchmark/BENCHMARK_REPORT.md`](reports/phase3_offline_benchmark/BENCHMARK_REPORT.md):
+
+| Metric (13 Synthetic Scenarios, Offline `FakeLLMProvider`) | Frozen Baseline (Phase 1) | Intelligent Assistant (Phase 2) | Delta |
+| --- | ---: | ---: | ---: |
+| Turns / Probes | 55 / 17 | 55 / 17 | — |
+| Reply Input Tokens (Total) | 105,172 | 88,086 | **-17,086 (-16.2%)** |
+| `synthetic_06` Long-Day Reply Input Tokens | 90,207 | 52,654 | **-37,553 (-41.6%)** |
+| Max Single-Turn Input Tokens | 7,525 / 8,000 | 4,909 / 8,000 | — |
+| Token Budget Violations / Runtime Errors | 0 / 0 | 0 / 0 | 0 / 0 |
+| Memory Helper Calls (Separately Metered) | 0 | 40 | +40 |
+| Live LLM-as-a-Judge Pass Rate | N/A (offline) | N/A (offline) | — |
+| Actual Paid Gemini API Spend (Cumulative) | `$0.00` | `$0.00` | `$0.00` |
+
+- **Automated Test Verification**: `56 passed, 1 skipped` (offline suite + 5-page interactive Streamlit `AppTest` + concurrency stress tests); verified cleanly in a fresh `git clone` with Python 3.12 (`55 passed, 2 skipped` with core `requirements.txt` only; `56 passed, 1 skipped` after `requirements-ui.txt`).
+
+---
+
+## 10. Known Limitations & Outstanding Dependencies
+
+- **Live Gemini API Verification Pending**: Local `.env` check returned `400 API_KEY_INVALID` from `generativelanguage.googleapis.com`; live `gemini-3.8-flash` smoke test, live `token_discrepancy` measurement, and live LLM-as-a-Judge benchmark scores remain pending a valid Google AI Studio `GEMINI_API_KEY`.
+- **Official Assessment Sample Files Pending**: `sample_01_preferences.jsonl`, `sample_02_long_day.jsonl`, and `sample_03_unknowns.jsonl` have not been supplied (never fabricated).
+- **Midday Product Requirement Update Pending**: Not yet supplied (never invented or assumed).
+- **Short-Conversation Token Overhead**: On trivial 2–3 turn chats, Intelligent Assistant uses more total tokens than Baseline due to grounded system instructions and `memory_helper` extraction calls; token savings dominate on long multi-session working days (`-41.6%` on `synthetic_06`).
+- **Lexical-First Retrieval**: Account/entity scoping + SQLite FTS5 prevents cross-account semantic bleed, but purely paraphrased queries lacking shared account/entity/keyword terms (tested by `weakness_01_semantic_paraphrase_retrieval.jsonl`) may benefit from optional account-scoped embeddings once live judged results are measured.
+
+---
+
+## Further Documentation
+- [`DEMO.md`](DEMO.md) — 5-to-10-minute reviewer demonstration walkthrough
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — Full component architecture & SQLite schema
+- [`DECISIONS.md`](DECISIONS.md) — Engineering decision log (`D1`–`D10`, within 3-page limit)
+- [`reports/phase3_offline_benchmark/BENCHMARK_REPORT.md`](reports/phase3_offline_benchmark/BENCHMARK_REPORT.md) — Sanitized comparative evaluation report
+- [`scenarios/synthetic/README.md`](scenarios/synthetic/README.md) — Guide to all 13 synthetic scenarios

@@ -8,13 +8,13 @@ Chronological, evidence-based record of significant development sessions.
 
 - **Objective**: Implement Phase 1 (Foundation & Cross-Session Baseline) for `pilot-total-recall` using `gemini-3.8-flash`, SQLite, `google-genai`, strict 8,000-token budget enforcement, JSONL scenario replay, offline tests, and initial documentation; then establish universal persistent project memory.
 - **Work Completed (Verified)**:
-  - Initialized repository at `/Users/homesachin/Desktop/zoneone/pilot-total-recall` with `.venv` (Python 3.13.14), `google-genai==1.75.0`, `pydantic==2.14.4`, `pytest==9.2.0`.
+  - Initialized the `pilot-total-recall` repository with `.venv` (Python 3.13.14), `google-genai==1.75.0`, `pydantic==2.14.4`, `pytest==9.2.0`.
   - Implemented core package: `pilot/config.py`, `pilot/prompts.py`, `pilot/storage.py`, `pilot/metrics.py`, `pilot/llm_provider.py`, `pilot/token_manager.py`, `pilot/context_builder.py`, `pilot/baseline.py`, `pilot/assistant.py`, `pilot/__init__.py`.
   - Implemented JSONL replay engine (`evaluation/runner.py`) and 7 clearly labelled synthetic development scenarios (`scenarios/synthetic/synthetic_01..07*.jsonl`).
   - Implemented offline test suite (`tests/test_*.py`) plus optional live smoke test (`tests/test_gemini_smoke.py`).
   - Authored canonical documentation: `README.md`, `docs/ARCHITECTURE.md`, `DECISIONS.md` (`D1`–`D5`).
   - Created 8 incremental Git commits on `master` (`3be44e2` through `3f3d0c5`); no push performed.
-  - Established shared repository memory (`AGENTS.md`, `GEMINI.md`, `.github/copilot-instructions.md`, `.github/skills/project-handoff/SKILL.md`, `docs/ai/PROJECT_STATE.md`, `docs/ai/SESSION_LOG.md`) and synchronized local Gemini memory under `/Users/homesachin/Documents/Gemini/pilot-total-recall/` (left uncommitted per protocol).
+  - Established shared repository memory (`AGENTS.md`, `GEMINI.md`, `.github/copilot-instructions.md`, `.github/skills/project-handoff/SKILL.md`, `docs/ai/PROJECT_STATE.md`, `docs/ai/SESSION_LOG.md`) and synchronized local Gemini memory under `~/Documents/Gemini/pilot-total-recall/`.
 - **Problems Encountered & Resolved**:
   - Verified directly in `google-genai==1.75.0` (`_CountTokensConfig_to_mldev`) that Gemini Developer API raises `ValueError` if `system_instruction` is passed in `CountTokensConfig`, and `HttpOptions.timeout` expects integer milliseconds. Handled by prepending `system_prompt` as a leading `Content` entry in `GeminiProvider.count_tokens()` with a `128`-token default safety margin and converting seconds to milliseconds.
   - Added `pythonpath = .` in `pytest.ini` so direct `.venv/bin/pytest` imports `pilot` cleanly.
@@ -78,5 +78,20 @@ Chronological, evidence-based record of significant development sessions.
   - `GEMINI_API_KEY` for live smoke test and live LLM-as-a-Judge benchmark.
   - Official assessment sample JSONL files (`sample_01..03*.jsonl`).
   - Midday product requirement update.
+
+---
+
+## Session 4 — 2026-12-05 (Gemini / Antigravity)
+
+- **Objective**: Perform complete Final Submission Readiness Audit (security scan, live API verification check, independent `should`/`should_not` judge enforcement, `--max-cost-usd` spending safeguard, sanitized tracked reports, fresh-clone Python 3.11+ install test, portable `README.md`, `DEMO.md`, and memory sync).
+- **Work Completed (Verified)**:
+  - Audited tracked files and full Git history for credential leaks (`0` hits; `.env` gitignored; `.env.example` placeholder-only).
+  - Added independent `should_satisfied` / `should_not_violated` enforcement to `evaluation/judge.py`, `--max-cost-usd` spending cap and relative path sanitization to `evaluation/benchmark.py`, and `reports/` loading to `ui/eval_page.py`.
+  - Generated and committed sanitized offline comparative report (`reports/phase3_offline_benchmark/BENCHMARK_REPORT.md` + `benchmark_results.json`, `0` local paths).
+  - Verified fresh `git clone` into `/tmp` with Python 3.12.13 (`55 passed / 2 skipped` on `requirements.txt` only; `56 passed / 1 skipped` after `requirements-ui.txt`), plus Python 3.11 AST parse across all `46` Python files (`0` 3.12-only constructs).
+  - Created `DEMO.md`, finalized portable `README.md`, and removed all hardcoded `/Users/` paths from tracked repository files.
+- **Live Verification Check**:
+  - `.env` was loaded safely in subprocesses (never read/printed); `generativelanguage.googleapis.com` returned `400 INVALID_ARGUMENT (API_KEY_INVALID)`. Live smoke test and live judged benchmark remain pending a valid Google AI Studio key (`$0.00` spent).
+
 
 

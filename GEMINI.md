@@ -7,7 +7,7 @@ For shared repository rules, architecture constraints, testing commands, and sec
 - [`DECISIONS.md`](DECISIONS.md)
 - [`docs/ai/SESSION_LOG.md`](docs/ai/SESSION_LOG.md)
 
-Gemini agent-specific local persistent memory for this repository is maintained at:
-- `/Users/homesachin/Documents/Gemini/pilot-total-recall/` (`CONTEXT.md`, `SESSION_HANDOFF.md`, `HISTORY.md`)
+Optional local persistent memory for Gemini sessions (outside Git):
+- `~/Documents/Gemini/pilot-total-recall/` (`CONTEXT.md`, `SESSION_HANDOFF.md`, `HISTORY.md`)
 
 Always reconcile local memory against the verified repository state before starting major work, and never read or store secrets in memory files.

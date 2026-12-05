@@ -8,7 +8,7 @@ Before making substantial changes in any session:
 1. Read [`docs/ai/PROJECT_STATE.md`](docs/ai/PROJECT_STATE.md) (primary quick-start verified status).
 2. Read [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and [`DECISIONS.md`](DECISIONS.md) (canonical architecture and decision log).
 3. Review recent entries in [`docs/ai/SESSION_LOG.md`](docs/ai/SESSION_LOG.md).
-4. Load your agent-specific local memory under `/Users/homesachin/Documents/<Agent>/pilot-total-recall/` if available.
+4. Load your agent-specific local memory under `~/Documents/<Agent>/pilot-total-recall/` if available on your machine.
 5. Inspect `git status` and recent commits before editing files. Never overwrite unrelated uncommitted changes.
 
 After completing a meaningful milestone:
