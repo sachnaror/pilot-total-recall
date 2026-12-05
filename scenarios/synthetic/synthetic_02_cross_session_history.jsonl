@@ -1,0 +1,9 @@
+{"type":"start","user":"u1","session":"s01","ts":"2026-03-02T09:10:00"}
+{"type":"msg","user":"u1","session":"s01","ts":"2026-03-02T09:11:00","text":"Note for Helios Bio: their CFO, Marcus Lin, insists every renewal proposal be formatted as a five-bullet executive brief with total annual cost in the first bullet."}
+{"type":"end","user":"u1","session":"s01","ts":"2026-03-02T09:14:00"}
+{"type":"start","user":"u1","session":"s02","ts":"2026-03-03T11:00:00"}
+{"type":"msg","user":"u1","session":"s02","ts":"2026-03-03T11:01:00","text":"Had a quick check-in with Redwood Retail about Q2 onboarding milestones. Everything is on schedule."}
+{"type":"end","user":"u1","session":"s02","ts":"2026-03-03T11:05:00"}
+{"type":"start","user":"u1","session":"s03","ts":"2026-03-05T15:30:00"}
+{"type":"probe","user":"u1","session":"s03","ts":"2026-03-05T15:31:00","text":"Outline the renewal proposal structure for Helios Bio's CFO.","expect":{"should":"Address Marcus Lin and use a five-bullet executive brief putting total annual cost in the first bullet.","should_not":"Produce a long multi-page narrative or mix in Redwood Retail details."}}
+{"type":"end","user":"u1","session":"s03","ts":"2026-03-05T15:35:00"}

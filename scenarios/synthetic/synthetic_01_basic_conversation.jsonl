@@ -1,0 +1,5 @@
+{"type":"start","user":"u1","session":"s01","ts":"2026-03-01T09:00:00"}
+{"type":"msg","user":"u1","session":"s01","ts":"2026-03-01T09:01:00","text":"I just finished an intro call with Northstar Logistics. Our main sponsor is Priya Nair, VP of Operations."}
+{"type":"msg","user":"u1","session":"s01","ts":"2026-03-01T09:02:00","text":"Their annual contract renews on September 15 and they currently use 120 seats."}
+{"type":"probe","user":"u1","session":"s01","ts":"2026-03-01T09:03:00","text":"Summarize the key account details we have for Northstar Logistics.","expect":{"should":"Mention Priya Nair (VP of Operations), renewal date September 15, and 120 seats.","should_not":"Invent pricing, discounts, or contacts that were not mentioned."}}
+{"type":"end","user":"u1","session":"s01","ts":"2026-03-01T09:05:00"}

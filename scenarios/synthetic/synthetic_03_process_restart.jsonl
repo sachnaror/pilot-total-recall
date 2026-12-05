@@ -1,0 +1,7 @@
+{"type":"start","user":"u1","session":"s01","ts":"2026-03-04T10:00:00"}
+{"type":"msg","user":"u1","session":"s01","ts":"2026-03-04T10:01:00","text":"Cobalt Energy's procurement lead is Elena Morales. She requested all security questionnaires be sent in CSV format rather than PDF."}
+{"type":"end","user":"u1","session":"s01","ts":"2026-03-04T10:04:00"}
+{"type":"restart"}
+{"type":"start","user":"u1","session":"s02","ts":"2026-03-06T14:20:00"}
+{"type":"probe","user":"u1","session":"s02","ts":"2026-03-06T14:21:00","text":"Who handles procurement at Cobalt Energy and what file format do they want for security questionnaires?","expect":{"should":"Identify Elena Morales and specify CSV format rather than PDF.","should_not":"Claim the information was lost or suggest PDF format."}}
+{"type":"end","user":"u1","session":"s02","ts":"2026-03-06T14:25:00"}

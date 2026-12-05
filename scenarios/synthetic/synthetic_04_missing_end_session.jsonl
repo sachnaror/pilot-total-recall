@@ -1,0 +1,6 @@
+{"type":"start","user":"u1","session":"s01","ts":"2026-03-07T08:30:00"}
+{"type":"msg","user":"u1","session":"s01","ts":"2026-03-07T08:31:00","text":"Important: Harbor FinTech moved their quarterly business review to Tuesdays at 10:00 AM Eastern, and David Okafor is now the executive sponsor."}
+{"type":"restart"}
+{"type":"start","user":"u1","session":"s02","ts":"2026-03-08T09:15:00"}
+{"type":"probe","user":"u1","session":"s02","ts":"2026-03-08T09:16:00","text":"When is Harbor FinTech's QBR and who is the executive sponsor?","expect":{"should":"State Tuesdays at 10:00 AM Eastern and David Okafor even though session s01 was never closed with end_session.","should_not":"Say no QBR schedule or sponsor is recorded."}}
+{"type":"end","user":"u1","session":"s02","ts":"2026-03-08T09:20:00"}
