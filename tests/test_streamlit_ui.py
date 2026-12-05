@@ -79,9 +79,15 @@ def test_streamlit_interactive_workflows_across_all_five_pages(tmp_path: Path) -
     db_radio.set_value("intelligent").run()
     assert not at.exception
 
-    # 5. Evaluation Lab: replay a synthetic scenario interactively
+    # 5. Evaluation Lab: run both Comparative Benchmark AND Single Scenario Replay
     at.sidebar.radio[0].set_value("Evaluation Lab").run()
     assert not at.exception
+    bench_btn = next(b for b in at.button if b.key == "run_bench_btn")
+    bench_btn.click().run()
+    assert not at.exception
+    assert at.session_state["last_benchmark_report"]["scenarios_count"] >= 1
+    assert at.session_state["last_benchmark_report"]["is_live_llm_judged"] is False
+
     replay_btn = next(b for b in at.button if b.label == "Replay Scenario")
     replay_btn.click().run()
     assert not at.exception
